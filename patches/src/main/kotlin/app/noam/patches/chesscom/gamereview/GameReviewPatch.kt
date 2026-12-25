@@ -145,15 +145,15 @@ private val lichessMarksResourcePatch = patch(
 @Suppress("unused")
 val gameReviewPatch = bytecodePatch(
     name = "Unlimited Game Review",
-    description = "Game Review asks who reviews the game: chess.com, Lichess's servers (online, with your " +
-        "Lichess account) or, with the Stockfish analysis patch, Stockfish on your phone (offline, no daily " +
-        "limit). The phone and Lichess judge moves the Lichess way (?! inaccuracies, ? mistakes, ?? blunders, " +
-        "accuracy and centipawn loss) in chess.com's own review screen, and the phone marks the moves Lichess " +
-        "leaves unmarked Best, Excellent or Good, as chess.com does. Finished games only; a live game on " +
-        "screen is never analysed. Two more patches in this bundle add Stockfish on your computer and Great " +
-        "(!) and Brilliant (!!) marks. Select Unlimited Game Review from this bundle only: a second one from " +
-        "another source cannot be applied to the same app. Lichess's review in the app's own browser does not " +
-        "work with root mounting.",
+    description = "Game Review lets you pick a reviewer: Chess.com, Stockfish 19 on your phone (offline, " +
+        "no daily limit, with the Stockfish analysis patch), Stockfish on your computer (over Wi-Fi), " +
+        "Lichess (online with your Lichess account), or Chessigma (in-app WebView via Chessigma's public " +
+        "API, no login required). The phone and Lichess judge moves the Lichess way (?! inaccuracies, " +
+        "? mistakes, ?? blunders, accuracy and centipawn loss) in chess.com's own review screen, and the " +
+        "phone marks the remaining moves Best, Excellent or Good. Finished games only; a live game on " +
+        "screen is never analysed. Two companion patches in this bundle add Stockfish on your computer " +
+        "and Great (!) / Brilliant (!!) marks. Select Unlimited Game Review from this bundle only. " +
+        "In-app Lichess and Chessigma WebViews do not work with root mounting.",
 ) {
     compatibleWith(Constants.COMPATIBILITY)
 

@@ -1,7 +1,7 @@
 <h1 align="center">Showshin's Chess Patches</h1>
 
 <p align="center">
-  Morphe patches for Chess.com Android (<strong>4.10.40</strong>, 4.10.31, 4.10.29, 4.10.28, 4.10.27)<br>
+  Morphe patches for Chess.com Android (<strong>4.10.40+</strong>)<br>
   with Local &amp; PC Stockfish 19 Game Review, Chessigma in-app review, Great/Brilliant marks, Discord Rich Presence, and multi-language UI.
 </p>
 
@@ -25,7 +25,7 @@
    https://raw.githubusercontent.com/Showshin/Showshin-Chess-Patches/main/patches-bundle.json
    ```
 
-2. Patch **Chess.com 4.10.40** (recommended), **4.10.31**, **4.10.29**, **4.10.28**, or **4.10.27** using a full/universal APK or `.apkm` bundle containing `lib/arm64-v8a` (or `lib/armeabi-v7a` on 32-bit devices). Do not patch a standalone split `base.apk` without native libraries.
+2. Patch **Chess.com 4.10.40** (or newer supported builds) using a full/universal APK or `.apkm` bundle containing `lib/arm64-v8a` (or `lib/armeabi-v7a` on 32-bit devices). Do not patch a standalone split `base.apk` without native libraries.
 
 3. Sign in with an email/username and password rather than Google Sign-In — see [Signing in after patching](#signing-in-after-patching).
 
