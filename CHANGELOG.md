@@ -1,3 +1,9 @@
+# [1.18.9](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.9) (2026-12-25)
+
+### Bug Fixes
+
+* **Prefer IPv4 extension self-hook:** excluded static methods and extension classes from `PreferIpv4Patch` so it never hooks its own `Network.lookup(String)` helper.
+
 # [1.18.8](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.8) (2026-12-25)
 
 ### Bug Fixes

@@ -5,6 +5,7 @@ import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
 import app.noam.patches.chesscom.misc.settings.settingsPatch
 import app.noam.patches.chesscom.shared.Constants
+import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
@@ -15,6 +16,7 @@ private const val NETWORK = "${Constants.EXTENSION_PACKAGE}/misc/Network;"
 private const val OKHTTP_DNS_ERR = "Broken system behaviour for dns lookup of "
 
 private fun Method.isRawSystemDnsLookup(): Boolean {
+    if (AccessFlags.STATIC.isSet(accessFlags)) return false
     if (name != "lookup" || returnType != "Ljava/util/List;") return false
     if (parameterTypes.map(CharSequence::toString) != listOf("Ljava/lang/String;")) return false
     val instructions = implementation?.instructions ?: return false
@@ -42,7 +44,9 @@ val preferIpv4Patch = bytecodePatch(
     execute {
         val targets = mutableListOf<ClassDef>()
         classDefForEach { classDef ->
-            if (classDef.methods.any { it.isRawSystemDnsLookup() }) {
+            if (!classDef.type.startsWith(Constants.EXTENSION_PACKAGE) &&
+                classDef.methods.any { it.isRawSystemDnsLookup() }
+            ) {
                 targets.add(classDef)
             }
         }
