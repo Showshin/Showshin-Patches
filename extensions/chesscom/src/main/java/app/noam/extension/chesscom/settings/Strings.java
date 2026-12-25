@@ -104,6 +104,8 @@ public final class Strings {
             "Banner and game-over ads are gone.", "Xóa banner và quảng cáo cuối ván.",
             "No rating prompts", "Tắt nhắc đánh giá",
             "No Google Play rating prompts.", "Không hiện hộp thoại yêu cầu đánh giá Google Play.",
+            "Disable FLAG_SECURE", "Tắt FLAG_SECURE",
+            "Allow screenshots and screen recording.", "Cho phép chụp ảnh và quay màn hình.",
 
             // ReviewChooser & WebView reviewers
             "Game Review", "Phân tích ván đấu",
@@ -283,6 +285,8 @@ public final class Strings {
             "Banner and game-over ads are gone.", "Убирает баннеры и рекламу после партии.",
             "No rating prompts", "Без просьб оценить",
             "No Google Play rating prompts.", "Убирает запросы оценки в Google Play.",
+            "Disable FLAG_SECURE", "Отключить FLAG_SECURE",
+            "Allow screenshots and screen recording.", "Разрешить скриншоты и запись экрана.",
 
             "Game Review", "Разбор партии",
             "Phone", "Телефон",
@@ -409,6 +413,8 @@ public final class Strings {
             "Banner and game-over ads are gone.", "Elimina banners y anuncios al terminar.",
             "No rating prompts", "Sin avisos de valoración",
             "No Google Play rating prompts.", "Sin solicitudes de reseña en Google Play.",
+            "Disable FLAG_SECURE", "Desactivar FLAG_SECURE",
+            "Allow screenshots and screen recording.", "Permite capturas y grabación de pantalla.",
 
             "Game Review", "Revisión de partida",
             "Phone", "Teléfono",
@@ -535,6 +541,8 @@ public final class Strings {
             "Banner and game-over ads are gone.", "移除横幅和赛后广告。",
             "No rating prompts", "关闭评分弹窗",
             "No Google Play rating prompts.", "不再弹出 Google Play 评分提示。",
+            "Disable FLAG_SECURE", "禁用 FLAG_SECURE",
+            "Allow screenshots and screen recording.", "允许在应用内截屏和录屏。",
 
             "Game Review", "对局复盘",
             "Phone", "手机",

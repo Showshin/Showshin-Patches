@@ -59,6 +59,7 @@ import app.noam.extension.chesscom.home.HomeTabs;
 import app.noam.extension.chesscom.lichesspuzzle.LichessPuzzles;
 import app.noam.extension.chesscom.logs.AppLog;
 import app.noam.extension.chesscom.logs.LogsActivity;
+import app.noam.extension.chesscom.misc.FlagSecure;
 import app.noam.extension.chesscom.stockfish.Analysis;
 import app.noam.extension.chesscom.stockfish.BridgeBenchmark;
 import app.noam.extension.chesscom.stockfish.BridgeDiscovery;
@@ -1533,6 +1534,7 @@ public final class SettingsScreen extends ContextWrapper {
 
         Switch toggle = toggle(Features.isEnabled(feature.id), checked -> {
             Features.setEnabled(feature.id, checked);
+            if (Features.DISABLE_FLAG_SECURE.equals(feature.id) && checked) FlagSecure.applyAll();
             if (NEED_RESTART.contains(feature.id)) restartNeeded();
         });
         if (feature.page != null) {

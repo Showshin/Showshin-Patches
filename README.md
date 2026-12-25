@@ -31,7 +31,7 @@
 
 ## Highlights
 
-27 patches for Chess.com (`com.chess`), all configurable under **More → Showshin's Patches**:
+28 patches for Chess.com (`com.chess`), all configurable under **More → Showshin's Patches**:
 
 - **Multi-language Patch UI** — **Auto (System)** plus **English, Tiếng Việt, Русский, Español, and 中文**, switchable live under **More → Showshin's Patches → General → Language** without restarting the app.
 - **Unlimited Game Review** — Choose between **Chess.com**, **Local Stockfish 19** (offline on your phone, Lichess-style accuracy & judgments), **Stockfish on your computer** (over Wi-Fi via `sf-bridge`), **Lichess** (servers or in-app board), or **Chessigma** (in-app WebView via Chessigma's public API, no login required). Reviews are saved locally.
@@ -40,7 +40,7 @@
 - **Arrows in reviews & games** — Draw arrows and highlight squares in both live boards and Game Review / Analysis boards.
 - **Discord Rich Presence** — OAuth2 + PKCE straight from the phone (no password typed into Chess.com, no PC required).
 - **Lichess Puzzles offline** — Play Lichess's puzzle packs offline inside Chess.com's puzzle UI with local Glicko rating.
-- **Board, Theme & Layout** — AMOLED pure black, custom accent colors, board colors, Arcade animations, custom Home screen & bottom bar, Clone Chess.com (`com.chess.showshin`).
+- **Board, Theme & Layout** — AMOLED pure black, custom accent colors, board colors, Arcade animations, custom Home screen & bottom bar, Disable `FLAG_SECURE` (screenshots & screen recording), Clone Chess.com (`com.chess.showshin`).
 - **Unlock & Less Clutter** — Unlock all bots, Unlimited Play Coach, Unlock Premium content, time controls under a minute (down to 10s), Hide Premium-only content, Limits as toasts, No ads, No rating prompts, Global Crash Handler, App logs.
 
 > **Root mount note:** Android keeps the stock app's manifest on a root mount, so **Showshin's Patches** and Lichess login open in a dialog there. Separate screens (App logs, Crash screen, Discord login, and Lichess/Chessigma in-app WebViews) require a normal non-root install.

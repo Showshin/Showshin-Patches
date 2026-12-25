@@ -21,6 +21,7 @@ public final class Features {
     public static final String ACCENT = "accent";
     public static final String NO_ADS = "no_ads";
     public static final String NO_RATING_PROMPTS = "no_rating_prompts";
+    public static final String DISABLE_FLAG_SECURE = "disable_flag_secure";
     public static final String STOCKFISH = "stockfish";
     public static final String LICHESS_PUZZLES = "lichess_puzzles";
     public static final String BOT_UNLOCK = "bot_unlock";
@@ -155,6 +156,9 @@ public final class Features {
         new Feature(NO_RATING_PROMPTS, "Less clutter", "glyph_element_star_hollow", "No rating prompts",
             "No Google Play rating prompts.",
             null, Features::noRatingPromptsPatched),
+        new Feature(DISABLE_FLAG_SECURE, "Look", "glyph_circle_fill_contrast", "Disable FLAG_SECURE",
+            "Allow screenshots and screen recording.",
+            null, Features::flagSecurePatched),
     };
 
     private Features() {}
@@ -173,6 +177,7 @@ public final class Features {
     public static boolean accentPatched() { return false; }
     public static boolean noAdsPatched() { return false; }
     public static boolean noRatingPromptsPatched() { return false; }
+    public static boolean flagSecurePatched() { return false; }
     public static boolean stockfishPatched() { return false; }
     public static boolean lichessPuzzlesPatched() { return false; }
     public static boolean botUnlockPatched() { return false; }

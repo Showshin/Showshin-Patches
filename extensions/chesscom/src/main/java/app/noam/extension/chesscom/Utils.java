@@ -19,6 +19,7 @@ import java.util.List;
 import app.noam.extension.chesscom.crash.CrashHandler;
 import app.noam.extension.chesscom.discord.DiscordPresence;
 import app.noam.extension.chesscom.logs.AppLog;
+import app.noam.extension.chesscom.misc.FlagSecure;
 import app.noam.extension.chesscom.settings.Welcome;
 import app.noam.extension.chesscom.theme.Recolor;
 
@@ -62,6 +63,17 @@ public final class Utils {
             }
         }
         return null;
+    }
+
+    public static List<Activity> liveActivities() {
+        List<Activity> result = new ArrayList<>();
+        synchronized (LIVE_ACTIVITIES) {
+            for (WeakReference<Activity> reference : LIVE_ACTIVITIES) {
+                Activity activity = reference.get();
+                if (activity != null && !activity.isFinishing()) result.add(activity);
+            }
+        }
+        return result;
     }
 
     public static Activity activityOwning(Object fragmentManager) {
@@ -170,6 +182,11 @@ public final class Utils {
             } catch (Throwable throwable) {
                 logError("Recolouring failed", throwable);
             }
+            try {
+                FlagSecure.apply(activity);
+            } catch (Throwable throwable) {
+                logError("FlagSecure failed", throwable);
+            }
         }
 
         @Override
@@ -178,6 +195,11 @@ public final class Utils {
         @Override
         public void onActivityResumed(Activity activity) {
             resumedActivity = new WeakReference<>(activity);
+            try {
+                FlagSecure.apply(activity);
+            } catch (Throwable throwable) {
+                logError("FlagSecure failed", throwable);
+            }
             Welcome.onScreenShown(activity);
             try {
                 DiscordPresence.onActivityResumed(activity);
