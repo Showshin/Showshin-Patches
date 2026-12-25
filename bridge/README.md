@@ -3,13 +3,11 @@
 Lets the patched Chess.com app on your phone run Game Review on **Stockfish 19 running on your PC or remote Node.js host** instead of your phone's CPU. It is the server paired with *Game Review on your computer* in [Showshin's Patches](../README.md).
 
 Zero dependencies, zero telemetry, plain UCI over TCP — tuned for maximum speed on any host:
-- **Pre-warmed & recycled engine pool (`SF_SPARES`)**: keeps warm Stockfish processes with NNUE, default `Threads`, `Hash=64MB`, and `MultiPV=2` already applied; recycles clean engines on disconnect so startup drops to ~10ms on LAN.
-- **Server-side Lichess Cloud Eval prefetch (`SF_CLOUD_EVAL=1`)**: reads the full move list from the first chunk and prefetches depth 40–65 opening evals in the background while Stockfish searches endgames (0% CPU, stop-on-first-404, 65s 429 cooldown).
-- **In-memory + persistent disk LRU cache (`SF_CACHE_MAX=4096`, `SF_CACHE_FILE=cache.json`)**: serves Cloud Eval openings (for any node budget), Fishnet's ~17% chunk-overlap duplicates, and repeated games in <0.1ms — survives host restarts and hibernation.
-- **Speculative inter-chunk lookahead (`SF_SPECULATE=1`)**: starts searching the next backward ply during the network RTT gap between chunks and promotes it seamlessly when the next batch arrives.
+- **Pre-warmed & recycled engine pool (`SF_SPARES`)**: defaults to 2 warm Stockfish processes on ≥8-core hosts (1 otherwise) with NNUE, default `Threads`, `Hash=64MB`, and `MultiPV=2` already applied; recycles clean engines on disconnect so startup drops to ~10ms on LAN.
+- **In-memory LRU eval cache (`SF_CACHE_MAX=4096`)**: keyed by exact `(position, nodes, multiPv)` to serve Fishnet's ~17% chunk-overlap duplicates and repeated openings in <0.1ms.
 - **Review UCI output compaction**: collapses node-bounded review searches (`go nodes` / `batch`) to only the final `info` per `MultiPV` slot + `bestmove` in one TCP write (~88% less traffic and client parsing overhead); live `go depth`/`go infinite` analysis still streams.
 - **WAN chunk batching (`batch 1`)**: searches up to 6 positions per chunk back-to-back on the server with zero per-move network round-trips (automatically enabled by the app when RTT ≥ 10ms).
-- **Panel / VPS ready**: automatically reads `SERVER_PORT` / `PORT` / `TCP_PORT`, auto-detects Windows/Linux/macOS Stockfish binaries, fixes executable permissions (`chmod +x` or `noexec` temp-dir fallback), handles graceful `SIGINT`/`SIGTERM`, and caps reported cores on shared containers.
+- **Panel / VPS ready**: automatically reads `SERVER_PORT` / `PORT` / `TCP_PORT`, auto-detects Windows/Linux/macOS Stockfish binaries, fixes executable permissions (`chmod +x` or `noexec` temp-dir fallback), and caps reported cores on shared containers.
 
 ## Requirements
 
@@ -53,10 +51,7 @@ Zero dependencies, zero telemetry, plain UCI over TCP — tuned for maximum spee
 | `SF_PATH` | auto-detected | Path to Stockfish binary |
 | `SF_CORES` | host cores (capped at 8 on panels) | Core count advertised to the app for *Auto* threads |
 | `SF_SPARES` | `2` (≥8 cores) / `1` | Pre-warmed & recycled Stockfish processes (`0` disables) |
-| `SF_CACHE_MAX` | `4096` | Max cached evals in RAM & disk (`0` disables) |
-| `SF_CACHE_FILE` | `cache.json` | Disk cache path (`off` disables persistence) |
-| `SF_CLOUD_EVAL` | `1` | Background Lichess Cloud Eval opening prefetch (`0` disables) |
-| `SF_SPECULATE` | `1` | Inter-chunk speculative lookahead (`0` disables) |
+| `SF_CACHE_MAX` | `4096` | Max cached node-bounded evals in RAM (`0` disables) |
 
 ## Testing & benchmarking
 
