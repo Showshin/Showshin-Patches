@@ -140,14 +140,12 @@ public final class ReviewChooser {
         boolean amoled = Amoled.enabled();
         int bg = amoled ? 0xFF121212 : 0xFF24221F;
         int tileBg = amoled ? 0xFF1D1D1D : 0xFF302D2A;
-        int border = amoled ? 0xFF2A2A2A : 0xFF3E3B37;
 
         LinearLayout sheet = new LinearLayout(context);
         sheet.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bgShape = new GradientDrawable();
         bgShape.setColor(bg);
         bgShape.setCornerRadius(Utils.dp(20));
-        bgShape.setStroke(Math.max(1, Utils.dp(1)), border);
         sheet.setBackground(bgShape);
         sheet.setClipToOutline(true);
         sheet.setPadding(Utils.dp(14), Utils.dp(18), Utils.dp(14), Utils.dp(16));
@@ -198,14 +196,13 @@ public final class ReviewChooser {
         GradientDrawable card = new GradientDrawable();
         card.setColor(tileBg);
         card.setCornerRadius(Utils.dp(14));
-        card.setStroke(Math.max(1, Utils.dp(1)), (color & 0x00FFFFFF) | 0x38000000);
         GradientDrawable mask = new GradientDrawable();
         mask.setColor(Color.WHITE);
         mask.setCornerRadius(Utils.dp(14));
         tile.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), card, mask));
 
         View icon = buildModeIcon(context, mode, color);
-        tile.addView(icon, new LinearLayout.LayoutParams(Utils.dp(44), Utils.dp(44)));
+        tile.addView(icon, new LinearLayout.LayoutParams(Utils.dp(36), Utils.dp(36)));
 
         TextView name = new TextView(context);
         name.setText(title(mode));
@@ -254,12 +251,6 @@ public final class ReviewChooser {
                     Drawable drawable = context.getDrawable(id);
                     if (drawable != null) {
                         ImageView image = new ImageView(context);
-                        GradientDrawable bg = new GradientDrawable();
-                        bg.setColor((color & 0x00FFFFFF) | 0x26000000);
-                        bg.setCornerRadius(Utils.dp(12));
-                        image.setBackground(bg);
-                        int pad = Utils.dp(7);
-                        image.setPadding(pad, pad, pad, pad);
                         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
                         image.setImageDrawable(drawable);
                         return image;
@@ -295,14 +286,9 @@ public final class ReviewChooser {
         protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight();
             float s = Math.min(w, h);
-            // Soft tinted rounded badge background
-            fill.setColor((color & 0x00FFFFFF) | 0x26000000);
-            rect.set(0, 0, w, h);
-            canvas.drawRoundRect(rect, s * 0.28f, s * 0.28f, fill);
-
             fill.setColor(color);
             stroke.setColor(color);
-            stroke.setStrokeWidth(s * 0.068f);
+            stroke.setStrokeWidth(s * 0.08f);
             path.reset();
 
             switch (mode) {
