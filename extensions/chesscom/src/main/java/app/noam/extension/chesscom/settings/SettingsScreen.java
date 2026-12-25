@@ -3,9 +3,12 @@ package app.noam.extension.chesscom.settings;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -40,6 +43,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.IOException;
+import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -80,11 +84,14 @@ public final class SettingsScreen extends ContextWrapper {
     private static final String REPORT_BRILLIANT =
         "https://github.com/Showshin/Showshin-Chess-Patches/issues/new"
             + "?title=Wrong%20Brilliant%20mark&body=Game%3A%20%0AMove%3A%20%0AWhat%20chess.com%20says%3A%20%0A";
+    private static final String ISSUES_URL =
+        "https://github.com/Showshin/Showshin-Chess-Patches/issues/new";
     private static final int TEXT = 0xFFFFFFFF;
     private static final int TEXT_SECONDARY = 0xFFB4B2B0;
     /** Features that take effect when the app starts. */
     private static final List<String> NEED_RESTART = Arrays.asList(
-        Features.AMOLED, Features.ACCENT, Features.NO_ADS, Features.CUSTOM_TABS, Features.LOGS);
+        Features.AMOLED, Features.ACCENT, Features.NO_ADS, Features.CUSTOM_TABS, Features.LOGS,
+        Features.DISABLE_TELEMETRY);
 
     /** A change waits for the app to restart; kept across these screens until it does. */
     private static boolean restartPending;
@@ -226,6 +233,8 @@ public final class SettingsScreen extends ContextWrapper {
         if (Features.PAGE_GREAT_MOVES.equals(page)) return Strings.t("Great and Brilliant moves");
         if (Features.PAGE_DISCORD.equals(page)) return Strings.t("Discord Rich Presence");
         if (Features.PAGE_LOGS.equals(page)) return Strings.t("App logs");
+        if (Features.PAGE_REPORT_BUG.equals(page)) return Strings.t("Report a bug");
+        if (Features.PAGE_REQUEST_FEATURE.equals(page)) return Strings.t("Request a feature");
         if (Features.PAGE_WELCOME.equals(page)) return Strings.t("Welcome");
         return TITLE;
     }
@@ -275,6 +284,8 @@ public final class SettingsScreen extends ContextWrapper {
         else if (Features.PAGE_GREAT_MOVES.equals(page)) renderGreatMoves();
         else if (Features.PAGE_DISCORD.equals(page)) renderDiscord();
         else if (Features.PAGE_LOGS.equals(page)) renderLogs();
+        else if (Features.PAGE_REPORT_BUG.equals(page)) renderFeedback(true);
+        else if (Features.PAGE_REQUEST_FEATURE.equals(page)) renderFeedback(false);
         else if (Features.PAGE_WELCOME.equals(page)) renderWelcome();
         else renderMain();
     }
@@ -371,6 +382,20 @@ public final class SettingsScreen extends ContextWrapper {
                     group.addView(divider(56));
                 }
                 group.addView(featureRow(feature));
+            }
+            if ("Help".equals(section)) {
+                if (group == null) {
+                    list.addView(header(section));
+                    group = card();
+                    list.addView(group, cardParams());
+                } else {
+                    group.addView(divider(56));
+                }
+                group.addView(actionRow("Report a bug", "Send a bug report via GitHub Issues.",
+                    () -> open(Features.PAGE_REPORT_BUG)));
+                group.addView(divider(16));
+                group.addView(actionRow("Request a feature", "Suggest a new feature via GitHub Issues.",
+                    () -> open(Features.PAGE_REQUEST_FEATURE)));
             }
         }
         list.addView(caption("Only the features selected when the app was patched are listed."));
@@ -751,6 +776,149 @@ public final class SettingsScreen extends ContextWrapper {
 
         list.addView(caption("Logs stay on this phone and are sent nowhere unless you copy or share "
             + "them. Android hides the logs of other apps, so the system's own messages are not here."));
+    }
+
+    /** In-app bug report / feature request form that opens a pre-filled GitHub Issue safely. */
+    private void renderFeedback(boolean isBug) {
+        list.addView(header(isBug ? "Bug details" : "Feature details"));
+        LinearLayout form = card();
+        form.setPadding(dp(16), dp(14), dp(16), dp(14));
+        list.addView(form, cardParams());
+
+        EditText titleInput = formInput(
+            Strings.t(isBug ? "Short bug summary" : "Short feature title"), 1);
+        form.addView(titleInput, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        EditText bodyInput = formInput(
+            Strings.t(isBug
+                ? "What happened and how to reproduce it?"
+                : "Describe the feature and why it helps."),
+            5);
+        LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bodyParams.topMargin = dp(12);
+        form.addView(bodyInput, bodyParams);
+
+        final boolean[] includeDevice = {isBug};
+        if (isBug) {
+            LinearLayout metaCard = card();
+            list.addView(metaCard, cardParams());
+            metaCard.addView(switchRow(
+                "Include device & patch info",
+                "App version, Android version, device model and enabled patches.",
+                true,
+                checked -> includeDevice[0] = checked));
+        }
+
+        TextView submit = text(Strings.t("Submit via GitHub"), 16, contrast(accent));
+        submit.setTypeface(Typeface.DEFAULT_BOLD);
+        submit.setGravity(Gravity.CENTER);
+        submit.setPadding(dp(20), dp(14), dp(20), dp(14));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(accent | 0xFF000000);
+        bg.setCornerRadius(dp(12));
+        submit.setBackground(bg);
+        LinearLayout.LayoutParams submitParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        submitParams.setMargins(dp(16), dp(16), dp(16), dp(8));
+        submit.setOnClickListener(view -> submitFeedback(
+            isBug,
+            titleInput.getText().toString().trim(),
+            bodyInput.getText().toString().trim(),
+            includeDevice[0]));
+        list.addView(submit, submitParams);
+
+        list.addView(caption("Opens GitHub in your browser with your report pre-filled so you can review and post it."));
+    }
+
+    private EditText formInput(String hint, int minLines) {
+        EditText input = new EditText(this);
+        input.setHint(hint);
+        input.setHintTextColor(TEXT_SECONDARY);
+        input.setTextColor(TEXT);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        input.setSingleLine(minLines <= 1);
+        if (minLines > 1) {
+            input.setMinLines(minLines);
+            input.setGravity(Gravity.TOP | Gravity.START);
+        }
+        input.setPadding(dp(12), dp(10), dp(12), dp(10));
+        GradientDrawable box = new GradientDrawable();
+        box.setColor(Amoled.enabled() ? 0xFF0A0A0A : 0xFF262421);
+        box.setCornerRadius(dp(10));
+        box.setStroke(Math.max(1, dp(1)), lineColor);
+        input.setBackground(box);
+        return input;
+    }
+
+    private void submitFeedback(boolean isBug, String title, String details, boolean includeDevice) {
+        if (title.isEmpty()) {
+            Utils.toast(Strings.t("Please enter a title first."));
+            return;
+        }
+        String prefix = isBug ? "[Bug] " : "[Request] ";
+        String fullTitle = title.startsWith("[") ? title : prefix + title;
+        StringBuilder body = new StringBuilder();
+        body.append(isBug ? "### Description\n" : "### Feature Request\n");
+        body.append(details.isEmpty() ? "_No additional details provided._" : details);
+        if (includeDevice) {
+            body.append("\n\n### Environment\n");
+            body.append("- **App:** ").append(appVersion()).append('\n');
+            body.append("- **Patch:** Showshin's Chess Patches\n");
+            body.append("- **Device:** ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
+            body.append("- **Android:** ").append(Build.VERSION.RELEASE)
+                .append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n");
+            body.append("- **Enabled patches:** ").append(enabledPatchSummary());
+        }
+        String fullBody = body.toString();
+        String urlBody = fullBody;
+        boolean copied = false;
+        if (urlBody.length() > 1800) {
+            copyText(fullBody);
+            copied = true;
+            urlBody = urlBody.substring(0, 1800) + "\n...(full report copied to clipboard)";
+        }
+        try {
+            String url = ISSUES_URL
+                + "?labels=" + (isBug ? "bug" : "enhancement")
+                + "&title=" + URLEncoder.encode(fullTitle, "UTF-8")
+                + "&body=" + URLEncoder.encode(urlBody, "UTF-8");
+            if (copied) Utils.toast(Strings.t("Full report copied to clipboard."));
+            browse(url);
+        } catch (Throwable t) {
+            copyText(fullTitle + "\n\n" + fullBody);
+            Utils.toast(Strings.t("Report copied to clipboard."));
+            browse(ISSUES_URL);
+        }
+    }
+
+    private String appVersion() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return info != null && info.versionName != null ? info.versionName : "unknown";
+        } catch (Throwable ignored) {
+            return "unknown";
+        }
+    }
+
+    private String enabledPatchSummary() {
+        StringBuilder sb = new StringBuilder();
+        for (Features.Feature f : Features.patched()) {
+            if (!Features.isEnabled(f.id)) continue;
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(f.id);
+        }
+        return sb.length() > 0 ? sb.toString() : "none";
+    }
+
+    private void copyText(String value) {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Showshin Report", value));
+        } catch (Throwable ignored) {
+            // Clipboard unavailable.
+        }
     }
 
     private void connectDiscord() {

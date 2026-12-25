@@ -19,9 +19,11 @@ public final class Features {
     public static final String BOARD_COLORS = "board_colors";
     public static final String AMOLED = "amoled";
     public static final String ACCENT = "accent";
+    public static final String THEME_UNLOCK = "theme_unlock";
     public static final String NO_ADS = "no_ads";
     public static final String NO_RATING_PROMPTS = "no_rating_prompts";
     public static final String DISABLE_FLAG_SECURE = "disable_flag_secure";
+    public static final String DISABLE_TELEMETRY = "disable_telemetry";
     public static final String STOCKFISH = "stockfish";
     public static final String LICHESS_PUZZLES = "lichess_puzzles";
     public static final String BOT_UNLOCK = "bot_unlock";
@@ -47,6 +49,8 @@ public final class Features {
     public static final String PAGE_GREAT_MOVES = "great_moves";
     public static final String PAGE_DISCORD = "discord";
     public static final String PAGE_LOGS = "logs";
+    public static final String PAGE_REPORT_BUG = "report_bug";
+    public static final String PAGE_REQUEST_FEATURE = "request_feature";
     /** The screens shown the first time the patched app opens. */
     public static final String PAGE_WELCOME = "welcome";
 
@@ -102,6 +106,9 @@ public final class Features {
         new Feature(ACCENT, "Look", "glyph_element_droplet", "Accent color",
             "In place of chess.com's green.",
             PAGE_ACCENT, Features::accentPatched),
+        new Feature(THEME_UNLOCK, "Look", "glyph_board_simple_brush", "Unlock all themes",
+            "All boards, piece sets and sounds.",
+            null, Features::themeUnlockPatched),
         new Feature(CUSTOM_HOME, "Look", "glyph_dots_grid_3x3", "Home screen",
             "Tiles, sections and their order.",
             PAGE_HOME, Features::customHomePatched),
@@ -156,6 +163,9 @@ public final class Features {
         new Feature(NO_RATING_PROMPTS, "Less clutter", "glyph_element_star_hollow", "No rating prompts",
             "No Google Play rating prompts.",
             null, Features::noRatingPromptsPatched),
+        new Feature(DISABLE_TELEMETRY, "Less clutter", "glyph_circle_block_megaphone", "Disable telemetry",
+            "Block background tracking & save battery.",
+            null, Features::telemetryPatched),
         new Feature(DISABLE_FLAG_SECURE, "Look", "glyph_circle_fill_contrast", "Disable FLAG_SECURE",
             "Allow screenshots and screen recording.",
             null, Features::flagSecurePatched),
@@ -175,9 +185,11 @@ public final class Features {
     public static boolean boardColorsPatched() { return false; }
     public static boolean amoledPatched() { return false; }
     public static boolean accentPatched() { return false; }
+    public static boolean themeUnlockPatched() { return false; }
     public static boolean noAdsPatched() { return false; }
     public static boolean noRatingPromptsPatched() { return false; }
     public static boolean flagSecurePatched() { return false; }
+    public static boolean telemetryPatched() { return false; }
     public static boolean stockfishPatched() { return false; }
     public static boolean lichessPuzzlesPatched() { return false; }
     public static boolean botUnlockPatched() { return false; }

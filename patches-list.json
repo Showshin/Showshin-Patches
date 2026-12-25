@@ -335,6 +335,36 @@
       "options": []
     },
     {
+      "name": "Disable telemetry",
+      "description": "Blocks background tracking and analytics SDKs (AppsFlyer, Facebook AppEvents, Firebase Analytics/Performance/Crashlytics, and navigation tracking) to save battery and reduce background network usage while keeping push notifications working.",
+      "default": true,
+      "category": null,
+      "dependencies": [
+        "BytecodePatch",
+        "Patch"
+      ],
+      "compatiblePackages": [
+        {
+          "packageName": "com.chess",
+          "name": "Chess.com",
+          "description": null,
+          "apkFileType": null,
+          "appIconColor": "#69923E",
+          "signatures": null,
+          "targets": [
+            {
+              "version": "4.10.40-googleplay",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
       "name": "Discord Rich Presence",
       "description": "Shows what you are doing on chess.com in Discord, from this phone alone: a game, a review or a puzzle, and how long you have been on. The account is connected once in Discord's own browser page, so no password and no computer are involved. Discord shows the activity under this bundle's Discord application name and keeps the status picked in the settings while the phone is connected. Runs by default and can be switched off in Showshin's Patches. Connecting a Discord account does not work with root mounting.",
       "default": true,
@@ -827,6 +857,35 @@
     {
       "name": "Unlock all bots",
       "description": "Every bot in Versus Bots can be played, including ones only Premium members may play.",
+      "default": true,
+      "category": null,
+      "dependencies": [
+        "BytecodePatch"
+      ],
+      "compatiblePackages": [
+        {
+          "packageName": "com.chess",
+          "name": "Chess.com",
+          "description": null,
+          "apkFileType": null,
+          "appIconColor": "#69923E",
+          "signatures": null,
+          "targets": [
+            {
+              "version": "4.10.40-googleplay",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Unlock all themes",
+      "description": "Every board theme, piece set and sound set in More → Theme can be selected, including the ones chess.com locks behind awards, events and memberships.",
       "default": true,
       "category": null,
       "dependencies": [
