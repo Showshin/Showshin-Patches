@@ -5,10 +5,8 @@ import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
 import app.noam.patches.chesscom.misc.settings.settingsPatch
 import app.noam.patches.chesscom.shared.Constants
-import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
-import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
@@ -52,34 +50,27 @@ val preferIpv4Patch = bytecodePatch(
             throw PatchException("OkHttp Dns.SYSTEM lookup method was not found")
         }
 
+        // Replace at index 0 instead of inside the existing try block: D8/R8 reuses the hostname
+        // parameter register for the List result right before return-object, so inserting a
+        // throwing invoke after move-result-object creates an exception edge that fails ART verify.
         var hooked = 0
         for (target in targets) {
             val mutableClass = mutableClassDefBy(target)
             for (method in mutableClass.methods) {
                 if (!method.isRawSystemDnsLookup()) continue
-                val instructions = method.implementation?.instructions ?: continue
-                // Patch from bottom to top so earlier insertion indices do not shift later returns.
-                val returnIndices = instructions.mapIndexedNotNull { index, instruction ->
-                    if (instruction.opcode == Opcode.RETURN_OBJECT) {
-                        index to (instruction as OneRegisterInstruction).registerA
-                    } else {
-                        null
-                    }
-                }.asReversed()
-                for ((index, reg) in returnIndices) {
-                    method.addInstructions(
-                        index,
-                        """
-                            invoke-static/range { v$reg .. v$reg }, $NETWORK->preferIpv4(Ljava/util/List;)Ljava/util/List;
-                            move-result-object v$reg
-                        """,
-                    )
-                    hooked++
-                }
+                method.addInstructions(
+                    0,
+                    """
+                        invoke-static/range { p1 .. p1 }, $NETWORK->lookup(Ljava/lang/String;)Ljava/util/List;
+                        move-result-object v0
+                        return-object v0
+                    """,
+                )
+                hooked++
             }
         }
         if (hooked == 0) {
-            throw PatchException("No return instructions were hooked in OkHttp Dns.SYSTEM")
+            throw PatchException("No OkHttp Dns.SYSTEM lookup methods were hooked")
         }
     }
 }

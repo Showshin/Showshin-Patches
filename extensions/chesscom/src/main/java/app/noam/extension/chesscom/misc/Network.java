@@ -6,7 +6,9 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.net.URL;
+import java.net.UnknownHostException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,6 +31,21 @@ public final class Network {
     private static final ConcurrentHashMap<String, HostTls> TLS_CACHE = new ConcurrentHashMap<>();
 
     private Network() {}
+
+    /**
+     * Drop-in replacement for OkHttp's Dns.SYSTEM.lookup(hostname) that returns IPv4 addresses
+     * ahead of IPv6 while preserving OkHttp's NullPointerException -> UnknownHostException contract.
+     */
+    public static List<InetAddress> lookup(String hostname) throws UnknownHostException {
+        if (hostname == null) throw new UnknownHostException("hostname == null");
+        try {
+            return preferIpv4(Arrays.asList(InetAddress.getAllByName(hostname)));
+        } catch (NullPointerException e) {
+            UnknownHostException uhe = new UnknownHostException("Broken system behaviour for dns lookup of " + hostname);
+            uhe.initCause(e);
+            throw uhe;
+        }
+    }
 
     /**
      * Reorders a DNS lookup result so IPv4 addresses are tried before IPv6, preserving relative
