@@ -16,15 +16,13 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 import app.noam.extension.chesscom.Utils;
 
 /**
- * Optional opening accelerator for Local Stockfish reviews: sequentially queries Lichess's
- * pre-computed Cloud Eval cache from ply 0 forward while Stockfish workers search backwards from
- * the end of the game. Stops immediately on the first cache miss (404), network error, or 429
- * (with a 65s global backoff to respect Lichess's API rules), so it adds zero latency offline or
- * in middlegames.
+ * Optional accelerator for Local Stockfish reviews: sequentially queries Lichess's pre-computed
+ * Cloud Eval cache from ply 0 forward while Stockfish workers search backwards from the end of the
+ * game. Runs until the first cache miss (404), network error, 429 (with a 65s global backoff to
+ * respect Lichess's API rules), or a ply already evaluated by Stockfish.
  */
 final class CloudEval {
     private static final String ENDPOINT = "https://lichess.org/api/cloud-eval";
-    private static final int MAX_PLIES = 20;
     private static final int MIN_DEPTH = 20;
     private static final int CONNECT_TIMEOUT_MS = 3_000;
     private static final int READ_TIMEOUT_MS = 4_000;
@@ -37,10 +35,9 @@ final class CloudEval {
     static Thread startPrefetch(String[] fens, int lines, AtomicReferenceArray<Engine.Result> results,
                                 AtomicBoolean stop) {
         if (fens == null || fens.length == 0 || System.currentTimeMillis() < blockedUntil) return null;
-        int limit = Math.min(fens.length - 1, MAX_PLIES);
         Thread thread = new Thread(() -> {
             int hits = 0;
-            for (int ply = 0; ply <= limit && !stop.get(); ply++) {
+            for (int ply = 0; ply < fens.length && !stop.get(); ply++) {
                 if (results.get(ply) != null) break;
                 String fen = fens[ply];
                 if (fen == null || fen.isEmpty()) break;
@@ -48,7 +45,7 @@ final class CloudEval {
                 if (eval == null) break; // Stop on first 404, 429, timeout, or offline error.
                 if (results.compareAndSet(ply, null, eval)) hits++;
             }
-            if (hits > 0) Utils.log("Lichess Cloud Eval filled " + hits + " opening plies");
+            if (hits > 0) Utils.log("Lichess Cloud Eval filled " + hits + " plies");
         }, "MorpheCloudEval");
         thread.setDaemon(true);
         thread.start();

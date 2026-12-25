@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-25T07:13:00",
-  "description": "Showshin's Patches 1.18.5: adds Lichess Cloud Eval opening prefetch (stop-on-first-miss, zero offline delay) to accelerate phone Stockfish reviews (29 patches for Chess.com 4.10.40+).",
-  "download_url": "https://github.com/Showshin/Showshin-Patches/releases/download/v1.18.5/patches-1.18.5.mpp",
+  "created_at": "2026-12-25T07:25:00",
+  "description": "Showshin's Patches 1.18.6: removes the 20-ply cap on Lichess Cloud Eval prefetch so phone Stockfish reviews keep fetching cached plies until the first 404, 429, or Stockfish overlap (29 patches for Chess.com 4.10.40+).",
+  "download_url": "https://github.com/Showshin/Showshin-Patches/releases/download/v1.18.6/patches-1.18.6.mpp",
   "signature_download_url": "",
-  "version": "1.18.5"
+  "version": "1.18.6"
 }

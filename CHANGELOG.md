@@ -1,3 +1,9 @@
+# [1.18.6](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.6) (2026-12-25)
+
+### Performance
+
+* **Lichess Cloud Eval full prefetch:** removed the 20-ply ceiling so phone Stockfish reviews keep fetching cached positions from ply 0 forward until the first 404, 429 (65s cooldown), network error, or overlap with Stockfish workers.
+
 # [1.18.5](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.5) (2026-12-25)
 
 ### Performance
