@@ -6,7 +6,10 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteFullException;
 import android.database.sqlite.SQLiteOpenHelper;
+import android.database.sqlite.SQLiteStatement;
+import android.os.Process;
 
+import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.FilterInputStream;
 import java.io.IOException;
@@ -14,6 +17,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
@@ -65,6 +69,12 @@ final class PuzzleStore extends SQLiteOpenHelper {
     }
 
     @Override
+    public void onConfigure(SQLiteDatabase db) {
+        super.onConfigure(db);
+        db.enableWriteAheadLogging();
+    }
+
+    @Override
     public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE puzzles (number INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE, fen TEXT, "
             + "moves TEXT, rating INTEGER, state INTEGER DEFAULT 0)");
@@ -99,8 +109,9 @@ final class PuzzleStore extends SQLiteOpenHelper {
         getWritableDatabase().execSQL("DELETE FROM puzzles");
     }
 
-    /** Puzzles stored per transaction, so nothing else waits on the database for longer than one. */
-    private static final int BATCH = 2_000;
+    /** Puzzles stored per transaction: large enough to avoid flash fsync storms during bulk import. */
+    private static final int BATCH = 25_000;
+    private static final int IO_BUFFER = 64 * 1024;
 
     /**
      * Downloads and imports a pack (puzzles already here keep whether they were solved); never on
@@ -109,7 +120,11 @@ final class PuzzleStore extends SQLiteOpenHelper {
     String download(int pack, Progress progress) {
         HttpURLConnection connection = null;
         SQLiteDatabase db = null;
+        SQLiteStatement insert = null;
+        boolean droppedIndex = false;
+        int prevPriority = Process.getThreadPriority(Process.myTid());
         try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
             db = getWritableDatabase();
             connection = (HttpURLConnection) new URL(PACK_URL + PACKS[pack] + ".csv.gz").openConnection();
             connection.setConnectTimeout(15_000);
@@ -119,26 +134,41 @@ final class PuzzleStore extends SQLiteOpenHelper {
                 return OFFLINE;
             }
             long total = connection.getContentLength();
+            pragma(db, "PRAGMA synchronous = NORMAL");
+            if (!any()) {
+                db.execSQL("DROP INDEX IF EXISTS puzzles_pick");
+                droppedIndex = true;
+            }
+            insert = db.compileStatement(
+                "INSERT OR IGNORE INTO puzzles (id, fen, moves, rating) VALUES (?, ?, ?, ?)");
             try (CountingStream in = new CountingStream(connection.getInputStream(), total, progress);
-                 BufferedReader reader = new BufferedReader(new InputStreamReader(new GZIPInputStream(in)))) {
+                 BufferedInputStream buffered = new BufferedInputStream(in, IO_BUFFER);
+                 GZIPInputStream gzip = new GZIPInputStream(buffered, IO_BUFFER);
+                 BufferedReader reader = new BufferedReader(new InputStreamReader(gzip, StandardCharsets.UTF_8), IO_BUFFER)) {
                 reader.readLine();
-                db.beginTransaction();
-                ContentValues values = new ContentValues();
+                db.beginTransactionNonExclusive();
                 int batch = 0;
                 String line;
                 while ((line = reader.readLine()) != null) {
                     // PuzzleId,FEN,Moves,Rating,Themes
-                    String[] f = line.split(",");
-                    if (f.length < 4) continue;
-                    values.put("id", f[0]);
-                    values.put("fen", f[1]);
-                    values.put("moves", f[2]);
-                    values.put("rating", Integer.parseInt(f[3]));
-                    db.insertWithOnConflict("puzzles", null, values, SQLiteDatabase.CONFLICT_IGNORE);
+                    int c1 = line.indexOf(',');
+                    if (c1 <= 0) continue;
+                    int c2 = line.indexOf(',', c1 + 1);
+                    if (c2 < 0) continue;
+                    int c3 = line.indexOf(',', c2 + 1);
+                    if (c3 < 0) continue;
+                    int c4 = line.indexOf(',', c3 + 1);
+                    int rating = parseRating(line, c3 + 1, c4 < 0 ? line.length() : c4);
+                    if (rating < 0) continue;
+                    insert.bindString(1, line.substring(0, c1));
+                    insert.bindString(2, line.substring(c1 + 1, c2));
+                    insert.bindString(3, line.substring(c2 + 1, c3));
+                    insert.bindLong(4, rating);
+                    insert.executeInsert();
                     if (++batch == BATCH) {
                         db.setTransactionSuccessful();
                         db.endTransaction();
-                        db.beginTransaction();
+                        db.beginTransactionNonExclusive();
                         batch = 0;
                     }
                 }
@@ -156,12 +186,45 @@ final class PuzzleStore extends SQLiteOpenHelper {
             return "Couldn't store the Lichess puzzles.";
         } finally {
             try {
+                if (insert != null) insert.close();
+            } catch (Throwable ignored) {}
+            try {
                 if (db != null && db.inTransaction()) db.endTransaction();
             } catch (Throwable e) {
                 Utils.logError("Lichess puzzle pack not finished", e);
             }
+            if (db != null && droppedIndex) {
+                try {
+                    db.execSQL("CREATE INDEX IF NOT EXISTS puzzles_pick ON puzzles (state, rating)");
+                } catch (Throwable e) {
+                    Utils.logError("Lichess puzzle index rebuild failed", e);
+                }
+            }
+            if (db != null) pragma(db, "PRAGMA synchronous = FULL");
+            try {
+                Process.setThreadPriority(prevPriority);
+            } catch (Throwable ignored) {}
             if (connection != null) connection.disconnect();
         }
+    }
+
+    private static void pragma(SQLiteDatabase db, String sql) {
+        try (Cursor c = db.rawQuery(sql, null)) {
+            c.moveToFirst();
+        } catch (Throwable ignored) {
+            // Optional optimization.
+        }
+    }
+
+    static int parseRating(String line, int start, int end) {
+        if (start >= end) return -1;
+        int value = 0;
+        for (int i = start; i < end; i++) {
+            char ch = line.charAt(i);
+            if (ch < '0' || ch > '9') return -1;
+            value = value * 10 + (ch - '0');
+        }
+        return value;
     }
 
     private static final String OFFLINE = "Couldn't download Lichess puzzles. Check your connection.";

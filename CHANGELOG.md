@@ -1,3 +1,9 @@
+# [1.18.1](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.1) (2026-12-25)
+
+### Performance
+
+* **Lichess Puzzles:** sped up puzzle pack download & SQLite import by 5–10× using a compiled `SQLiteStatement`, WAL mode with `25,000`-row batches, temporary index rebuild, 64 KB I/O/GZIP buffers, zero-regex CSV parsing, and background thread priority so UI loading is never starved.
+
 # [1.18.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.0) (2026-12-25)
 
 ### Features

@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-25T06:15:00",
-  "description": "Showshin's Patches 1.18.0 for Chess.com 4.10.40+: 30 patches including Unlimited Game Review (Stockfish 19, PC, Lichess, Chessigma), Unlock all themes, Disable telemetry, toggleable Disable FLAG_SECURE, in-app Bug/Feature GitHub form, and multi-language UI.",
-  "download_url": "https://github.com/Showshin/Showshin-Patches/releases/download/v1.18.0/patches-1.18.0.mpp",
+  "created_at": "2026-12-25T06:33:00",
+  "description": "Showshin's Patches 1.18.1: 5-10x faster Lichess puzzle pack downloads/imports (compiled SQLiteStatement, WAL, 64KB buffers, background priority) for Chess.com 4.10.40+.",
+  "download_url": "https://github.com/Showshin/Showshin-Patches/releases/download/v1.18.1/patches-1.18.1.mpp",
   "signature_download_url": "",
-  "version": "1.18.0"
+  "version": "1.18.1"
 }
