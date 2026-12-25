@@ -107,6 +107,8 @@ public final class Strings {
 
             // ReviewChooser & WebView reviewers
             "Game Review", "Phân tích ván đấu",
+            "Phone", "Điện thoại",
+            "PC", "Máy tính",
             "Review on chess.com", "Chess.com",
             "Local Stockfish", "Stockfish trên điện thoại",
             "Stockfish on your computer", "Stockfish trên máy tính",
@@ -283,6 +285,8 @@ public final class Strings {
             "No Google Play rating prompts.", "Убирает запросы оценки в Google Play.",
 
             "Game Review", "Разбор партии",
+            "Phone", "Телефон",
+            "PC", "ПК",
             "Review on chess.com", "Разбор на chess.com",
             "Local Stockfish", "Локальный Stockfish",
             "Stockfish on your computer", "Stockfish на ПК",
@@ -407,6 +411,8 @@ public final class Strings {
             "No Google Play rating prompts.", "Sin solicitudes de reseña en Google Play.",
 
             "Game Review", "Revisión de partida",
+            "Phone", "Teléfono",
+            "PC", "PC",
             "Review on chess.com", "Revisar en chess.com",
             "Local Stockfish", "Stockfish local",
             "Stockfish on your computer", "Stockfish en tu computadora",
@@ -531,6 +537,8 @@ public final class Strings {
             "No Google Play rating prompts.", "不再弹出 Google Play 评分提示。",
 
             "Game Review", "对局复盘",
+            "Phone", "手机",
+            "PC", "电脑",
             "Review on chess.com", "在 chess.com 上复盘",
             "Local Stockfish", "手机本地 Stockfish",
             "Stockfish on your computer", "电脑端 Stockfish",

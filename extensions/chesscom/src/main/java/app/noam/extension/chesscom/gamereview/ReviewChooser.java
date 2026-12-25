@@ -13,6 +13,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -55,19 +56,19 @@ public final class ReviewChooser {
 
     private static String title(GameReview.Mode mode) {
         switch (mode) {
-            case CHESSCOM: return Strings.t("Review on chess.com");
-            case STOCKFISH: return Strings.t("Local Stockfish");
-            case LAPTOP: return Strings.t("Stockfish on your computer");
-            case CHESSIGMA: return Strings.t("Analyze with Chessigma");
-            default: return Strings.t("Analyze with Lichess");
+            case CHESSCOM: return "Chess.com";
+            case STOCKFISH: return Strings.t("Phone");
+            case LAPTOP: return Strings.t("PC");
+            case CHESSIGMA: return "Chessigma";
+            default: return "Lichess";
         }
     }
 
     private static String badge(GameReview.Mode mode) {
         switch (mode) {
             case CHESSCOM: return "Server";
-            case STOCKFISH: return "Offline";
-            case LAPTOP: return "Wi-Fi";
+            case STOCKFISH: return "Stockfish";
+            case LAPTOP: return "Stockfish";
             case CHESSIGMA: return "Web";
             default: return "Online";
         }
@@ -135,81 +136,101 @@ public final class ReviewChooser {
 
     private static View buildSheet(Context context, GameReview.Mode[] modes, OnPick onPick) {
         boolean amoled = Amoled.enabled();
-        int bg = amoled ? 0xFF141414 : 0xFF262421;
-        int line = amoled ? 0xFF262626 : 0xFF3C3A37;
+        int bg = amoled ? 0xFF121212 : 0xFF24221F;
+        int tileBg = amoled ? 0xFF1D1D1D : 0xFF302D2A;
+        int border = amoled ? 0xFF2A2A2A : 0xFF3E3B37;
 
-        LinearLayout card = new LinearLayout(context);
-        card.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout sheet = new LinearLayout(context);
+        sheet.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bgShape = new GradientDrawable();
         bgShape.setColor(bg);
-        bgShape.setCornerRadius(Utils.dp(18));
-        bgShape.setStroke(Math.max(1, Utils.dp(1)), line);
-        card.setBackground(bgShape);
-        card.setClipToOutline(true);
-        card.setPadding(0, Utils.dp(16), 0, Utils.dp(8));
+        bgShape.setCornerRadius(Utils.dp(20));
+        bgShape.setStroke(Math.max(1, Utils.dp(1)), border);
+        sheet.setBackground(bgShape);
+        sheet.setClipToOutline(true);
+        sheet.setPadding(Utils.dp(14), Utils.dp(18), Utils.dp(14), Utils.dp(16));
 
         TextView header = new TextView(context);
         header.setText(Strings.t("Game Review"));
         header.setTextColor(0xFFFFFFFF);
-        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f);
         header.setTypeface(Typeface.DEFAULT_BOLD);
-        header.setPadding(Utils.dp(20), Utils.dp(2), Utils.dp(20), Utils.dp(12));
-        card.addView(header);
+        header.setGravity(Gravity.CENTER);
+        header.setPadding(Utils.dp(4), 0, Utils.dp(4), Utils.dp(14));
+        sheet.addView(header, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        for (int i = 0; i < modes.length; i++) {
-            if (i > 0) {
-                View divider = new View(context);
-                divider.setBackgroundColor(line);
-                LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Utils.dp(1) / 2));
-                dp.setMarginStart(Utils.dp(72));
-                card.addView(divider, dp);
-            }
-            card.addView(buildRow(context, modes[i], onPick));
+        // 5 modes -> 3 on top, 2 on bottom; 4 modes -> 2 + 2; <=3 -> single row.
+        int topCount = modes.length == 4 ? 2 : Math.min(3, modes.length);
+        sheet.addView(buildTileRow(context, modes, 0, topCount, tileBg, onPick));
+        if (modes.length > topCount) {
+            LinearLayout bottom = buildTileRow(context, modes, topCount, modes.length, tileBg, onPick);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bp.topMargin = Utils.dp(10);
+            sheet.addView(bottom, bp);
         }
-        return card;
+        return sheet;
     }
 
-    private static View buildRow(Context context, GameReview.Mode mode, OnPick onPick) {
-        int color = accentColor(mode);
+    private static LinearLayout buildTileRow(Context context, GameReview.Mode[] modes,
+                                             int start, int end, int tileBg, OnPick onPick) {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(Utils.dp(16), Utils.dp(11), Utils.dp(16), Utils.dp(11));
-        row.setMinimumHeight(Utils.dp(58));
-        row.setBackground(new RippleDrawable(
-            ColorStateList.valueOf(0x33FFFFFF), null, new ColorDrawable(Color.WHITE)));
+        int gap = Utils.dp(10);
+        for (int i = start; i < end; i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > start) lp.setMarginStart(gap);
+            row.addView(buildTile(context, modes[i], tileBg, onPick), lp);
+        }
+        return row;
+    }
+
+    private static View buildTile(Context context, GameReview.Mode mode, int tileBg, OnPick onPick) {
+        int color = accentColor(mode);
+        LinearLayout tile = new LinearLayout(context);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER_HORIZONTAL);
+        tile.setPadding(Utils.dp(8), Utils.dp(14), Utils.dp(8), Utils.dp(12));
+
+        GradientDrawable card = new GradientDrawable();
+        card.setColor(tileBg);
+        card.setCornerRadius(Utils.dp(14));
+        card.setStroke(Math.max(1, Utils.dp(1)), (color & 0x00FFFFFF) | 0x38000000);
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(Color.WHITE);
+        mask.setCornerRadius(Utils.dp(14));
+        tile.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), card, mask));
 
         View icon = new ModeIconView(context, mode, color);
-        row.addView(icon, new LinearLayout.LayoutParams(Utils.dp(40), Utils.dp(40)));
+        tile.addView(icon, new LinearLayout.LayoutParams(Utils.dp(44), Utils.dp(44)));
 
-        LinearLayout labels = new LinearLayout(context);
-        labels.setOrientation(LinearLayout.VERTICAL);
         TextView name = new TextView(context);
         name.setText(title(mode));
         name.setTextColor(0xFFFFFFFF);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         name.setTypeface(Typeface.DEFAULT_BOLD);
-        labels.addView(name);
+        name.setGravity(Gravity.CENTER);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        np.topMargin = Utils.dp(9);
+        tile.addView(name, np);
 
         TextView sub = new TextView(context);
         sub.setText(badge(mode));
-        sub.setTextColor(0xFFB4B2B0);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        labels.addView(sub);
+        sub.setTextColor(0xFFA8A6A3);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        sub.setGravity(Gravity.CENTER);
+        sub.setSingleLine(true);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sp.topMargin = Utils.dp(2);
+        tile.addView(sub, sp);
 
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMarginStart(Utils.dp(14));
-        row.addView(labels, lp);
-
-        TextView chevron = new TextView(context);
-        chevron.setText("›");
-        chevron.setTextColor(0xFF7D7B78);
-        chevron.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        row.addView(chevron);
-
-        row.setOnClickListener(v -> onPick.onPick(mode));
-        return row;
+        tile.setOnClickListener(v -> onPick.onPick(mode));
+        return tile;
     }
 
     /** Crisp vector-drawn icon badge per reviewer (works without extra APK resources / root mount). */
