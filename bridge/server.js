@@ -371,6 +371,7 @@ const uciServer = net.createServer((socket) => {
 
   // Tracks current search state for output compaction & LRU caching.
   let lastPosition = null;
+  let freshGame = false;
   let compactSearch = false; // true for node-bounded review searches (go nodes / batch)
   let activeCacheKey = null;
   let exactLines = [];
@@ -554,6 +555,7 @@ const uciServer = net.createServer((socket) => {
       }
 
       if (line === 'ucinewgame') {
+        freshGame = true;
         if (wrapper.dirty) {
           wrapper.dirty = false;
           wrapper.pendingSync = true;
@@ -588,6 +590,7 @@ const uciServer = net.createServer((socket) => {
       }
 
       if (line.startsWith('batch ')) {
+        freshGame = false;
         const parsed = parseBatch(line);
         if (!parsed) {
           socket.write('info string bridge: invalid batch command\n');
@@ -600,10 +603,13 @@ const uciServer = net.createServer((socket) => {
       }
 
       if (line.startsWith('go ')) {
+        // Explicit ucinewgame before a standalone go (e.g. BridgeBenchmark) must measure Stockfish, not RAM cache.
+        const skipCache = freshGame;
+        freshGame = false;
         const nodes = parseGoNodes(line);
         if (nodes > 0 && lastPosition) {
-          const key = `${lastPosition}\t${nodes}\t${wrapper.multiPv}`;
-          const cached = cacheGet(key);
+          const key = skipCache ? null : `${lastPosition}\t${nodes}\t${wrapper.multiPv}`;
+          const cached = key ? cacheGet(key) : null;
           if (cached) {
             if (!socket.destroyed && socket.writable) socket.write(cached);
             continue;
