@@ -6,9 +6,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Showshin/Showshin-Chess-Patches/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Showshin/Showshin-Chess-Patches?label=release"></a>
-  <a href="https://github.com/Showshin/Showshin-Chess-Patches/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Showshin/Showshin-Chess-Patches/total"></a>
-  <a href="https://github.com/Showshin/Showshin-Chess-Patches/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/Showshin/Showshin-Chess-Patches"></a>
+  <a href="https://github.com/Showshin/Showshin-Patches/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Showshin/Showshin-Patches?label=release"></a>
+  <a href="https://github.com/Showshin/Showshin-Patches/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Showshin/Showshin-Patches/total"></a>
+  <a href="https://github.com/Showshin/Showshin-Patches/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/Showshin/Showshin-Patches"></a>
 </p>
 
 <p align="center">
@@ -19,10 +19,10 @@
 ## Install
 
 1. Add this source to [Morphe](https://morphe.software) Manager once —
-   [Add to Morphe](https://morphe.software/add-source?github=Showshin/Showshin-Chess-Patches) — or paste the URL into **Sources**:
+   [Add to Morphe](https://morphe.software/add-source?github=Showshin/Showshin-Patches) — or paste the URL into **Sources**:
 
    ```
-   https://raw.githubusercontent.com/Showshin/Showshin-Chess-Patches/main/patches-bundle.json
+   https://raw.githubusercontent.com/Showshin/Showshin-Patches/main/patches-bundle.json
    ```
 
 2. Patch **Chess.com 4.10.40** (or newer supported builds) using a full/universal APK or `.apkm` bundle containing `lib/arm64-v8a` (or `lib/armeabi-v7a` on 32-bit devices). Do not patch a standalone split `base.apk` without native libraries.

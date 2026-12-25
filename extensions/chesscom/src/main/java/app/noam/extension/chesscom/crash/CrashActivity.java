@@ -25,7 +25,7 @@ import java.net.URLEncoder;
 
 /** The screen the crash handler opens: the stack trace, a Copy button and a link to the issues. */
 public final class CrashActivity extends Activity {
-    private static final String ISSUES = "https://github.com/Showshin/Showshin-Chess-Patches/issues/new";
+    private static final String ISSUES = "https://github.com/Showshin/Showshin-Patches/issues/new";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

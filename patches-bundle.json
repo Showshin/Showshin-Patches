@@ -1,7 +1,7 @@
 {
   "created_at": "2026-12-25T10:15:00",
   "description": "Showshin's Chess Patches 1.17.0: adds Chess.com 4.10.40 support across all 27 patches, Chessigma in-app WebView review, and multi-language patch UI (Auto, English, Tiếng Việt, Русский, Español, 中文).",
-  "download_url": "https://github.com/Showshin/Showshin-Chess-Patches/releases/download/v1.17.0/patches-1.17.0.mpp",
+  "download_url": "https://github.com/Showshin/Showshin-Patches/releases/download/v1.17.0/patches-1.17.0.mpp",
   "signature_download_url": "",
   "version": "1.17.0"
 }

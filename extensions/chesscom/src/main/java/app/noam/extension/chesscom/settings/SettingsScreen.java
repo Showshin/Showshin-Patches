@@ -82,10 +82,10 @@ public final class SettingsScreen extends ContextWrapper {
     private static final String TITLE = "Showshin's Patches";
     /** Where a wrong Brilliant mark is reported: the game, the move, and what chess.com says. */
     private static final String REPORT_BRILLIANT =
-        "https://github.com/Showshin/Showshin-Chess-Patches/issues/new"
+        "https://github.com/Showshin/Showshin-Patches/issues/new"
             + "?title=Wrong%20Brilliant%20mark&body=Game%3A%20%0AMove%3A%20%0AWhat%20chess.com%20says%3A%20%0A";
     private static final String ISSUES_URL =
-        "https://github.com/Showshin/Showshin-Chess-Patches/issues/new";
+        "https://github.com/Showshin/Showshin-Patches/issues/new";
     private static final int TEXT = 0xFFFFFFFF;
     private static final int TEXT_SECONDARY = 0xFFB4B2B0;
     /** Features that take effect when the app starts. */

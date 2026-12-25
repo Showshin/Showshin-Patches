@@ -4,10 +4,10 @@ patches {
     about {
         name = "Showshin's Chess Patches"
         description = "Showshin's Morphe patches for chess.com: Game Review on the Stockfish of your own computer, plus Great (!) and Brilliant (!!) moves."
-        source = "git@github.com:Showshin/Showshin-Chess-Patches.git"
+        source = "git@github.com:Showshin/Showshin-Patches.git"
         author = "Showshin"
         contact = "na"
-        website = "https://github.com/Showshin/Showshin-Chess-Patches"
+        website = "https://github.com/Showshin/Showshin-Patches"
         license = "GNU General Public License v3.0"
     }
 }
