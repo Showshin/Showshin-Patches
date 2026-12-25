@@ -177,8 +177,8 @@ public final class Network {
 
         private Socket applySni(Socket socket) {
             if (socket instanceof SSLSocket) {
+                SSLSocket ssl = (SSLSocket) socket;
                 try {
-                    SSLSocket ssl = (SSLSocket) socket;
                     SSLParameters params = ssl.getSSLParameters();
                     params.setServerNames(Collections.singletonList(new SNIHostName(host)));
                     params.setEndpointIdentificationAlgorithm("HTTPS");
@@ -186,6 +186,9 @@ public final class Network {
                 } catch (Throwable ignored) {
                     // Older runtime without SNIHostName; peer host passed to delegate still sets SNI.
                 }
+                // Wrap so Android's internal com.android.okhttp Platform.configureTlsExtensions
+                // cannot call Conscrypt's setHostname(ipv4) via reflection and wipe out the SNI.
+                return new FixedHostSSLSocket(ssl, host);
             }
             return socket;
         }
@@ -226,5 +229,87 @@ public final class Network {
             Socket raw = new Socket(address, port, localAddress, localPort);
             return applySni(delegate.createSocket(raw, host, port, true));
         }
+    }
+
+    /**
+     * Thin SSLSocket delegate that preserves the real hostname SNI against Android's internal
+     * OkHttp calling setHostname(ipv4) on Conscrypt sockets when connecting to an IPv4 URL.
+     */
+    private static final class FixedHostSSLSocket extends SSLSocket {
+        private final SSLSocket delegate;
+        private final String host;
+
+        FixedHostSSLSocket(SSLSocket delegate, String host) {
+            this.delegate = delegate;
+            this.host = host;
+        }
+
+        @Override public void setSSLParameters(SSLParameters params) {
+            try {
+                params.setServerNames(Collections.singletonList(new SNIHostName(host)));
+                params.setEndpointIdentificationAlgorithm("HTTPS");
+            } catch (Throwable ignored) {}
+            delegate.setSSLParameters(params);
+        }
+        @Override public SSLParameters getSSLParameters() { return delegate.getSSLParameters(); }
+        @Override public String[] getSupportedCipherSuites() { return delegate.getSupportedCipherSuites(); }
+        @Override public String[] getEnabledCipherSuites() { return delegate.getEnabledCipherSuites(); }
+        @Override public void setEnabledCipherSuites(String[] suites) { delegate.setEnabledCipherSuites(suites); }
+        @Override public String[] getSupportedProtocols() { return delegate.getSupportedProtocols(); }
+        @Override public String[] getEnabledProtocols() { return delegate.getEnabledProtocols(); }
+        @Override public void setEnabledProtocols(String[] protocols) { delegate.setEnabledProtocols(protocols); }
+        @Override public javax.net.ssl.SSLSession getSession() { return delegate.getSession(); }
+        @Override public javax.net.ssl.SSLSession getHandshakeSession() { return delegate.getHandshakeSession(); }
+        @Override public void addHandshakeCompletedListener(javax.net.ssl.HandshakeCompletedListener l) { delegate.addHandshakeCompletedListener(l); }
+        @Override public void removeHandshakeCompletedListener(javax.net.ssl.HandshakeCompletedListener l) { delegate.removeHandshakeCompletedListener(l); }
+        @Override public void startHandshake() throws IOException { delegate.startHandshake(); }
+        @Override public void setUseClientMode(boolean mode) { delegate.setUseClientMode(mode); }
+        @Override public boolean getUseClientMode() { return delegate.getUseClientMode(); }
+        @Override public void setNeedClientAuth(boolean need) { delegate.setNeedClientAuth(need); }
+        @Override public boolean getNeedClientAuth() { return delegate.getNeedClientAuth(); }
+        @Override public void setWantClientAuth(boolean want) { delegate.setWantClientAuth(want); }
+        @Override public boolean getWantClientAuth() { return delegate.getWantClientAuth(); }
+        @Override public void setEnableSessionCreation(boolean flag) { delegate.setEnableSessionCreation(flag); }
+        @Override public boolean getEnableSessionCreation() { return delegate.getEnableSessionCreation(); }
+        @Override public void connect(java.net.SocketAddress endpoint) throws IOException { delegate.connect(endpoint); }
+        @Override public void connect(java.net.SocketAddress endpoint, int timeout) throws IOException { delegate.connect(endpoint, timeout); }
+        @Override public void bind(java.net.SocketAddress bindpoint) throws IOException { delegate.bind(bindpoint); }
+        @Override public InetAddress getInetAddress() { return delegate.getInetAddress(); }
+        @Override public InetAddress getLocalAddress() { return delegate.getLocalAddress(); }
+        @Override public int getPort() { return delegate.getPort(); }
+        @Override public int getLocalPort() { return delegate.getLocalPort(); }
+        @Override public java.net.SocketAddress getRemoteSocketAddress() { return delegate.getRemoteSocketAddress(); }
+        @Override public java.net.SocketAddress getLocalSocketAddress() { return delegate.getLocalSocketAddress(); }
+        @Override public java.nio.channels.SocketChannel getChannel() { return delegate.getChannel(); }
+        @Override public java.io.InputStream getInputStream() throws IOException { return delegate.getInputStream(); }
+        @Override public java.io.OutputStream getOutputStream() throws IOException { return delegate.getOutputStream(); }
+        @Override public void setTcpNoDelay(boolean on) throws java.net.SocketException { delegate.setTcpNoDelay(on); }
+        @Override public boolean getTcpNoDelay() throws java.net.SocketException { return delegate.getTcpNoDelay(); }
+        @Override public void setSoLinger(boolean on, int linger) throws java.net.SocketException { delegate.setSoLinger(on, linger); }
+        @Override public int getSoLinger() throws java.net.SocketException { return delegate.getSoLinger(); }
+        @Override public void sendUrgentData(int data) throws IOException { delegate.sendUrgentData(data); }
+        @Override public void setOOBInline(boolean on) throws java.net.SocketException { delegate.setOOBInline(on); }
+        @Override public boolean getOOBInline() throws java.net.SocketException { return delegate.getOOBInline(); }
+        @Override public synchronized void setSoTimeout(int timeout) throws java.net.SocketException { delegate.setSoTimeout(timeout); }
+        @Override public synchronized int getSoTimeout() throws java.net.SocketException { return delegate.getSoTimeout(); }
+        @Override public synchronized void setSendBufferSize(int size) throws java.net.SocketException { delegate.setSendBufferSize(size); }
+        @Override public synchronized int getSendBufferSize() throws java.net.SocketException { return delegate.getSendBufferSize(); }
+        @Override public synchronized void setReceiveBufferSize(int size) throws java.net.SocketException { delegate.setReceiveBufferSize(size); }
+        @Override public synchronized int getReceiveBufferSize() throws java.net.SocketException { return delegate.getReceiveBufferSize(); }
+        @Override public void setKeepAlive(boolean on) throws java.net.SocketException { delegate.setKeepAlive(on); }
+        @Override public boolean getKeepAlive() throws java.net.SocketException { return delegate.getKeepAlive(); }
+        @Override public void setTrafficClass(int tc) throws java.net.SocketException { delegate.setTrafficClass(tc); }
+        @Override public int getTrafficClass() throws java.net.SocketException { return delegate.getTrafficClass(); }
+        @Override public void setReuseAddress(boolean on) throws java.net.SocketException { delegate.setReuseAddress(on); }
+        @Override public boolean getReuseAddress() throws java.net.SocketException { return delegate.getReuseAddress(); }
+        @Override public synchronized void close() throws IOException { delegate.close(); }
+        @Override public void shutdownInput() throws IOException { delegate.shutdownInput(); }
+        @Override public void shutdownOutput() throws IOException { delegate.shutdownOutput(); }
+        @Override public boolean isConnected() { return delegate.isConnected(); }
+        @Override public boolean isBound() { return delegate.isBound(); }
+        @Override public boolean isClosed() { return delegate.isClosed(); }
+        @Override public boolean isInputShutdown() { return delegate.isInputShutdown(); }
+        @Override public boolean isOutputShutdown() { return delegate.isOutputShutdown(); }
+        @Override public String toString() { return delegate.toString(); }
     }
 }

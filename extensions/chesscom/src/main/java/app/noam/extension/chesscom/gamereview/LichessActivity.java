@@ -4,11 +4,12 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -38,6 +39,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 
+import app.noam.extension.chesscom.UiKit;
 import app.noam.extension.chesscom.Utils;
 import app.noam.extension.chesscom.misc.Network;
 import app.noam.extension.chesscom.settings.Strings;
@@ -55,10 +57,10 @@ public final class LichessActivity extends Activity {
         Utils.startScreen(context, new Intent(context, LichessActivity.class).putExtra(EXTRA_PGN, pgn));
     }
 
-    private static final int BACKGROUND = 0xFF161512;
-    private static final int BAR = 0xFF262421;
-    private static final int TEXT = 0xFFFFFFFF;
-    private static final int TEXT_SECONDARY = 0xFFB4B2B0;
+    private static final int BACKGROUND = UiKit.BG;
+    private static final int BAR = UiKit.SURFACE;
+    private static final int TEXT = UiKit.TEXT;
+    private static final int TEXT_SECONDARY = UiKit.MUTED;
 
     private WebView web;
     private ProgressBar progress;
@@ -80,19 +82,34 @@ public final class LichessActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(BAR);
-        bar.setMinimumHeight(dp(56));
-        View back = icon("glyph_arrow_chevron_left", "Back");
-        back.setOnClickListener(view -> finish());
-        bar.addView(back, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        bar.setPadding(dp(12), dp(8), dp(12), dp(8));
+        bar.addView(UiKit.backButton(this, this::finish));
+
+        ImageView logo = UiKit.glyph(this, "morphe_logo_lichess", 0);
+        if (logo != null) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(22), dp(22));
+            lp.setMarginStart(dp(10));
+            bar.addView(logo, lp);
+        }
+
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
-        TextView title = text("Lichess", 20, TEXT);
+        TextView title = text("Lichess", 15, TEXT);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         titles.addView(title);
-        titles.addView(text(Strings.t("Game Review with Lichess"), 13, TEXT_SECONDARY));
-        bar.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView browser = text(Strings.t("Open in browser"), 14, Accent.current());
-        browser.setPadding(dp(12), dp(12), dp(16), dp(12));
+        TextView sub = text(Strings.t("Game Review with Lichess"), 11, TEXT_SECONDARY);
+        sub.setSingleLine(true);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        titles.addView(sub);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tp.setMarginStart(dp(10));
+        tp.setMarginEnd(dp(8));
+        bar.addView(titles, tp);
+
+        TextView browser = text(Strings.t("Open in browser"), 12, TEXT);
+        browser.setTypeface(Typeface.DEFAULT_BOLD);
+        browser.setPadding(dp(11), dp(7), dp(11), dp(7));
+        browser.setBackground(UiKit.ripple(this, UiKit.ELEVATED, 10, UiKit.LINE));
         browser.setOnClickListener(view -> {
             if (pageUrl != null) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(pageUrl)));
         });
@@ -102,7 +119,9 @@ public final class LichessActivity extends Activity {
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setIndeterminate(true);
-        root.addView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)));
+        progress.setProgressTintList(ColorStateList.valueOf(Accent.current() | 0xFF000000));
+        progress.setIndeterminateTintList(ColorStateList.valueOf(Accent.current() | 0xFF000000));
+        root.addView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
 
         FrameLayout content = new FrameLayout(this);
         web = new WebView(this);
@@ -168,7 +187,7 @@ public final class LichessActivity extends Activity {
                 top = insets.getSystemWindowInsetTop();
                 bottom = insets.getSystemWindowInsetBottom();
             }
-            bar.setPadding(0, top, 0, 0);
+            bar.setPadding(dp(12), top + dp(8), dp(12), dp(8));
             content.setPadding(0, 0, 0, bottom);
             return insets;
         });
@@ -259,29 +278,6 @@ public final class LichessActivity extends Activity {
             web = null;
         }
         super.onDestroy();
-    }
-
-    private View icon(String name, String description) {
-        int id = Utils.resourceId(name, "drawable");
-        if (id != 0) {
-            try {
-                Drawable drawable = getDrawable(id);
-                if (drawable != null) {
-                    ImageView image = new ImageView(this);
-                    drawable.setTint(TEXT);
-                    image.setImageDrawable(drawable);
-                    image.setScaleType(ImageView.ScaleType.CENTER);
-                    image.setContentDescription(description);
-                    return image;
-                }
-            } catch (Throwable ignored) {
-                // Falls back to the text below.
-            }
-        }
-        TextView text = text("‹", 28, TEXT);
-        text.setGravity(Gravity.CENTER);
-        text.setContentDescription(description);
-        return text;
     }
 
     private TextView text(String value, int sp, int color) {

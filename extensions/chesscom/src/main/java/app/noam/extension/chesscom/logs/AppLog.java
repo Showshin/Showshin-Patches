@@ -149,6 +149,17 @@ public final class AppLog {
         return new FileOutputStream(file, false);
     }
 
+    /** The newest lines kept on this phone, oldest first, or empty when none are recorded yet. */
+    public static String recent(int maxChars) {
+        if (context == null || maxChars <= 0) return "";
+        try {
+            String t = tail(file(), maxChars);
+            return t == null ? "" : t.trim();
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
     /** The newest lines kept on this phone, oldest first, or a note when there are none yet. */
     public static String text() {
         if (context == null) return EMPTY;

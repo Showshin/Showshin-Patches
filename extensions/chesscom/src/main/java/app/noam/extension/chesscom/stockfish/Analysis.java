@@ -28,15 +28,12 @@ import app.noam.extension.chesscom.gamereview.GameReview;
  */
 public final class Analysis {
     /**
-     * Screens with no engine of chess.com's own, which get the arrows and the eval bar: the game
-     * explorer and finished games. Not a bot or coach game being played, and not chess.com's
-     * engine-free analysis board (selfengineless), which only the page of a daily game in
-     * progress opens.
+     * Screens with no engine of chess.com's own that explicitly inspect positions (opening explorer).
+     * Archived games are intentionally excluded so raw game replay stays clean until the user opens
+     * Analysis or Game Review.
      */
     private static final Set<String> SCREENS = new HashSet<>(Arrays.asList(
-        "com.chess.features.explorer.GameExplorerActivity",
-        "com.chess.features.live.archive.ArchivedLiveGameActivity",
-        "com.chess.features.versusbots.archive.ArchivedBotGameActivityV2"
+        "com.chess.features.explorer.GameExplorerActivity"
     ));
     private static final String REVIEW_SCREEN = "com.chess.gamereview.v2.GameReviewActivity";
     /**

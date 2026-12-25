@@ -39,9 +39,35 @@ final class LichessServerReview {
     private LichessServerReview() {}
 
     static ReviewData review(String pgn, String[] fens, int plies, Waiting waiting) throws Throwable {
-        String id = LichessSession.analyse(pgn);
-        long start = System.currentTimeMillis();
         int wanted = Math.min(plies, MAX_PLIES) - 1;
+        // Reuse an already-imported Lichess game for this PGN: if Lichess already finished analysing
+        // it (or is still working on our recent request), we skip re-importing and avoid Lichess's
+        // "already requested an analysis" rejection.
+        String id = LichessSession.cachedId(pgn);
+        if (id != null) {
+            try {
+                JSONObject existing = export(id);
+                JSONArray analysis = existing.optJSONArray("analysis");
+                if (analysis != null && analysis.length() >= wanted) {
+                    return parse(existing, analysis, fens, plies);
+                }
+                if (!LichessSession.requestedRecently(id)) {
+                    id = LichessSession.analyse(pgn, waiting);
+                }
+            } catch (IOException e) {
+                String msg = e.getMessage();
+                if (msg != null && msg.contains("404")) {
+                    LichessSession.forgetId(pgn);
+                    id = LichessSession.analyse(pgn, waiting);
+                } else {
+                    throw e;
+                }
+            }
+        } else {
+            id = LichessSession.analyse(pgn, waiting);
+        }
+
+        long start = System.currentTimeMillis();
         while (true) {
             long elapsed = System.currentTimeMillis() - start;
             waiting.progress(Math.min(0.95f, (float) elapsed / USUAL_MS));

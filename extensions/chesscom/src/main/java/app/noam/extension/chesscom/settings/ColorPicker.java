@@ -22,6 +22,7 @@ import android.widget.LinearLayout;
 
 import java.util.Locale;
 
+import app.noam.extension.chesscom.UiKit;
 import app.noam.extension.chesscom.theme.Accent;
 
 final class ColorPicker {
@@ -38,8 +39,6 @@ final class ColorPicker {
 
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
-        int pad = Math.round(20 * density);
-        content.setPadding(pad, Math.round(12 * density), pad, 0);
 
         Swatch preview = new Swatch(activity);
         EditText hex = new EditText(activity);
@@ -56,22 +55,25 @@ final class ColorPicker {
         square.onChange = changed;
         hue.onChange = changed;
 
-        content.addView(square, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.round(200 * density)));
+        content.addView(square, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.round(190 * density)));
         LinearLayout.LayoutParams hueParams = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.round(28 * density));
-        hueParams.topMargin = Math.round(14 * density);
+        hueParams.topMargin = Math.round(12 * density);
         content.addView(hue, hueParams);
 
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        rowParams.topMargin = Math.round(14 * density);
-        row.addView(preview, new LinearLayout.LayoutParams(Math.round(56 * density), Math.round(36 * density)));
+        rowParams.topMargin = Math.round(12 * density);
+        row.addView(preview, new LinearLayout.LayoutParams(Math.round(52 * density), Math.round(38 * density)));
         hex.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         hex.setSingleLine(true);
-        hex.setTextColor(0xFFFFFFFF);
+        hex.setTextColor(UiKit.TEXT);
+        hex.setHintTextColor(UiKit.MUTED);
+        hex.setBackground(UiKit.rounded(activity, UiKit.ELEVATED, 10, UiKit.LINE));
+        hex.setPadding(UiKit.dp(activity, 12), UiKit.dp(activity, 9), UiKit.dp(activity, 12), UiKit.dp(activity, 9));
         LinearLayout.LayoutParams hexParams = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        hexParams.leftMargin = Math.round(16 * density);
+        hexParams.leftMargin = Math.round(12 * density);
         row.addView(hex, hexParams);
         content.addView(row, rowParams);
 
@@ -99,18 +101,9 @@ final class ColorPicker {
         });
         changed.run();
 
-        AlertDialog dialog = new AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(title)
-            .setView(content)
-            .setPositiveButton(android.R.string.ok, (shown, which) -> listener.onColor(Color.HSVToColor(hsv)))
-            .setNegativeButton(android.R.string.cancel, null)
-            .create();
-        dialog.setOnShowListener(shown -> {
-            int accent = Accent.current();
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(accent);
-            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(accent);
-        });
-        dialog.show();
+        UiKit.showDialog(activity, Strings.t(title), null, content,
+            Strings.t("Save"), () -> listener.onColor(Color.HSVToColor(hsv)),
+            Strings.t("Cancel"), null, Accent.current());
     }
 
     private static final class Swatch extends View {

@@ -1,3 +1,16 @@
+# [1.20.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.20.0) (2026-12-26)
+
+### Highlights
+
+* **Chess Studio · Bento Command UI redesign:** unified every patch screen (`Settings`, `Welcome`, `ReviewChooser`, `ColorPicker`, `Chessigma`, `Lichess`, `Logs`, `Crash`) with tactile 3D-lipped CTAs, custom pill switches, Bento hub + collapsible feature groups, inline benchmark & network scan results (no extra popups), compact `ReviewChooser` with last-used indicator, and a non-intrusive **Give a star** card in Welcome (auto-resets once per new patch release version).
+* **Full 10-language localization parity:** fixed chess terminology across locales (`Great` vs `Excellent`, Discord `Idle`, consistent PC/Accent wording), translated all subpages and dynamic Lichess Puzzles strings across all 9 non-English languages (0 missing keys), and simplified the Auto locale label.
+* **Cleaner boards & Chessigma:** removed unsolicited Stockfish eval bar / arrows from raw archived game replays until Analysis or Game Review is opened; auto-dismissed Chessigma's *"Deep review of your game"* / sign-in upsell modal; bug reports now auto-attach recent app logs.
+
+### Bug Fixes
+
+* **Lichess Server Review retry & cold-restart fix (#1):** persisted imported Lichess game IDs per game and added automatic concurrent-slot retry so backing out mid-analysis (or force-stopping the app) and re-entering no longer fails with *"already requested an analysis"*.
+* **IPv4 TLS/SNI handshake fix:** wrapped IPv4 `SSLSocket`s in `FixedHostSSLSocket` so Android Conscrypt cannot overwrite the hostname SNI with the IPv4 literal (fixes `SSLV3_ALERT_HANDSHAKE_FAILURE` on `lichess.org` exports and Cloud Eval).
+
 # [1.19.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.19.0) (2026-12-25)
 
 ### Highlights

@@ -3,6 +3,7 @@ package app.noam.extension.chesscom.gamereview;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.webkit.CookieManager;
@@ -16,9 +17,14 @@ import androidx.annotation.RequiresApi;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import app.noam.extension.chesscom.Features;
 import app.noam.extension.chesscom.Utils;
 
 /**
@@ -28,11 +34,26 @@ import app.noam.extension.chesscom.Utils;
  */
 final class LichessSession {
     static final String ORIGIN = "https://lichess.org";
-    /** Lichess's answer for a game it has analysed before (fishnet Analyser.Result.AlreadyAnalysed). */
-    private static final String ALREADY_ANALYSED = "This game is already analysed";
+    private static final String PREF_IDS = "lichess_imported_ids";
+    private static final int MAX_CACHED_IDS = 24;
+    private static final long RECENT_REQUEST_MS = 5 * 60_000;
+    private static final long CONCURRENT_WAIT_MS = 90_000;
+    private static final long CONCURRENT_RETRY_MS = 4_000;
+
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final Object CALL_LOCK = new Object();
     private static final long CALL_MS = 30_000;
     private static final long LOGIN_MS = 10 * 60_000;
+
+    /** Maps a PGN fingerprint to its imported 8-char Lichess game id so re-entering never double-imports. */
+    private static final Map<String, String> IMPORTED_IDS = new LinkedHashMap<String, String>(32, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+            return size() > MAX_CACHED_IDS;
+        }
+    };
+    private static final Map<String, Long> REQUESTED_AT = new LinkedHashMap<>();
+    private static boolean cacheLoaded;
 
     @SuppressLint("StaticFieldLeak")
     private static WebView web;
@@ -49,16 +70,131 @@ final class LichessSession {
 
     private LichessSession() {}
 
+    /** Previously imported Lichess game id for this exact PGN, or null. */
+    static synchronized String cachedId(String pgn) {
+        loadCacheLocked();
+        String key = pgnKey(pgn);
+        return key == null ? null : IMPORTED_IDS.get(key);
+    }
+
+    static synchronized void forgetId(String pgn) {
+        loadCacheLocked();
+        String key = pgnKey(pgn);
+        if (key == null) return;
+        String id = IMPORTED_IDS.remove(key);
+        if (id != null) REQUESTED_AT.remove(id);
+        saveCacheLocked();
+    }
+
+    static synchronized boolean requestedRecently(String id) {
+        if (id == null) return false;
+        Long ts = REQUESTED_AT.get(id);
+        return ts != null && System.currentTimeMillis() - ts < RECENT_REQUEST_MS;
+    }
+
+    private static synchronized void rememberId(String pgn, String id) {
+        loadCacheLocked();
+        String key = pgnKey(pgn);
+        if (key == null || id == null) return;
+        IMPORTED_IDS.put(key, id);
+        saveCacheLocked();
+    }
+
+    private static synchronized void markRequested(String id) {
+        if (id != null) REQUESTED_AT.put(id, System.currentTimeMillis());
+    }
+
+    private static String pgnKey(String pgn) {
+        if (pgn == null) return null;
+        // Strip headers & clock comments so identical games always hash to the same key.
+        String moves = pgn.replaceAll("\\[[^\\]]*\\]", " ")
+            .replaceAll("\\{[^}]*\\}", " ")
+            .replaceAll("\\s+", " ")
+            .trim();
+        if (moves.isEmpty()) moves = pgn.trim();
+        if (moves.isEmpty()) return null;
+        return Integer.toHexString(moves.hashCode()) + "_" + moves.length();
+    }
+
+    private static void loadCacheLocked() {
+        if (cacheLoaded) return;
+        cacheLoaded = true;
+        SharedPreferences prefs = Features.preferences();
+        if (prefs == null) return;
+        String raw = prefs.getString(PREF_IDS, "");
+        if (raw == null || raw.isEmpty()) return;
+        for (String pair : raw.split(";")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0 && eq + 9 == pair.length()) {
+                IMPORTED_IDS.put(pair.substring(0, eq), pair.substring(eq + 1));
+            }
+        }
+    }
+
+    private static void saveCacheLocked() {
+        SharedPreferences prefs = Features.preferences();
+        if (prefs == null) return;
+        StringBuilder sb = new StringBuilder();
+        Iterator<Map.Entry<String, String>> it = IMPORTED_IDS.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, String> e = it.next();
+            if (sb.length() > 0) sb.append(';');
+            sb.append(e.getKey()).append('=').append(e.getValue());
+        }
+        prefs.edit().putString(PREF_IDS, sb.toString()).apply();
+    }
+
     /**
-     * Imports the game on Lichess and asks Lichess's servers to analyse it; returns the Lichess
-     * game id. Blocks, so never on the main thread. Fails with a message to show the user.
+     * Imports the game on Lichess (reusing any cached id for the same PGN) and requests computer
+     * analysis. Handles already-analysed, in-progress, and temporary concurrent-request limits
+     * cleanly instead of failing when the user backs out mid-analysis and retries.
      */
-    static String analyse(String pgn) throws IOException {
+    static String analyse(String pgn, LichessServerReview.Waiting waiting) throws Throwable {
         if (!"yes".equals(call("fetch('/', {credentials: 'same-origin'}).then(r => r.text())"
                 + ".then(t => MorpheLichess.answer(t.indexOf('id=\"user_tag\"') >= 0 ? 'yes' : 'no'))"))
                 && !logIn()) {
             throw new IOException("Log in to Lichess to analyse with Lichess.");
         }
+
+        String id = cachedId(pgn);
+        if (id == null) {
+            id = importGame(pgn);
+            rememberId(pgn, id);
+        }
+
+        long waitStart = System.currentTimeMillis();
+        while (true) {
+            String refused = requestAnalysis(id);
+            if (refused == null || refused.isEmpty() || isAlreadyDoneOrRunning(refused)) {
+                markRequested(id);
+                return id;
+            }
+            // If cached game id disappeared on Lichess (404), re-import once and retry.
+            if (refused.contains("HTTP 404") && id.equals(cachedId(pgn))) {
+                forgetId(pgn);
+                id = importGame(pgn);
+                rememberId(pgn, id);
+                continue;
+            }
+            // Another analysis on the user's Lichess account is still running (e.g. user backed out
+            // mid-review and re-entered): wait briefly for Lichess's Fishnet slot to clear.
+            if (isConcurrentLimit(refused)) {
+                if (refused.contains(id)) {
+                    markRequested(id);
+                    return id;
+                }
+                long elapsed = System.currentTimeMillis() - waitStart;
+                if (elapsed < CONCURRENT_WAIT_MS) {
+                    if (waiting != null) waiting.progress(Math.min(0.25f, (float) elapsed / CONCURRENT_WAIT_MS * 0.25f));
+                    Thread.sleep(CONCURRENT_RETRY_MS);
+                    continue;
+                }
+            }
+            throw new IOException("Lichess: " + refused);
+        }
+    }
+
+    private static String importGame(String pgn) throws IOException {
         String url = call("(() => { const body = new URLSearchParams(); body.append('pgn', " + JSONObject.quote(pgn)
             + "); fetch('/import', {method: 'POST', body: body, credentials: 'same-origin'})"
             + ".then(r => !r.ok ? MorpheLichess.answer('') : r.url.indexOf('/import') < 0 ? MorpheLichess.answer(r.url)"
@@ -66,14 +202,35 @@ final class LichessSession {
             + ".catch(() => MorpheLichess.answer('')); })()");
         String id = gameId(url);
         if (id == null) throw new IOException("Lichess couldn't import this game.");
-        String refused = call("fetch('/game/" + id + "/request-analysis', {method: 'POST', credentials: 'same-origin'})"
+        return id;
+    }
+
+    private static String requestAnalysis(String id) throws IOException {
+        return call("fetch('/game/" + id + "/request-analysis', {method: 'POST', credentials: 'same-origin'})"
             + ".then(r => r.ok ? MorpheLichess.answer('') : r.text().then(t => MorpheLichess.answer(t || ('HTTP ' + r.status))))"
             + ".catch(() => MorpheLichess.answer('No connection to Lichess'))");
-        // A game reviewed before is already analysed on Lichess: its analysis is simply read again.
-        if (refused != null && !refused.isEmpty() && !refused.contains(ALREADY_ANALYSED)) {
-            throw new IOException("Lichess: " + refused);
-        }
-        return id;
+    }
+
+    /** True when Lichess says this exact game is already analysed or currently being analysed. */
+    private static boolean isAlreadyDoneOrRunning(String refused) {
+        String s = refused.toLowerCase(Locale.ROOT);
+        return s.contains("already analysed")
+            || s.contains("already analyzed")
+            || s.contains("already being analysed")
+            || s.contains("already being analyzed")
+            || s.contains("already in progress")
+            || s.contains("analysis is already");
+    }
+
+    /** True when Lichess refuses because another analysis on this account is still finishing. */
+    private static boolean isConcurrentLimit(String refused) {
+        String s = refused.toLowerCase(Locale.ROOT);
+        if (s.contains("daily limit") || s.contains("weekly limit")) return false;
+        return s.contains("already requested")
+            || s.contains("ongoing")
+            || s.contains("in progress")
+            || s.contains("wait")
+            || s.contains("http 429");
     }
 
     /** "https://lichess.org/game/AbCd1234" (or the older "https://lichess.org/AbCd1234/white") as "AbCd1234". */
@@ -110,15 +267,17 @@ final class LichessSession {
         if (login != null) login.countDown();
     }
 
-    /** Runs a script on a lichess.org page; it answers through MorpheLichess.answer(value). */
+    /** Runs a script on a lichess.org page; serialized so overlapping retries never clobber pending. */
     private static String call(String script) throws IOException {
-        try {
-            return callOnce(script);
-        } catch (IOException e) {
-            // The page whose renderer Android ended is replaced: once more, on the new one.
-            if (!rendererLost) throw e;
-            rendererLost = false;
-            return callOnce(script);
+        synchronized (CALL_LOCK) {
+            try {
+                return callOnce(script);
+            } catch (IOException e) {
+                // The page whose renderer Android ended is replaced: once more, on the new one.
+                if (!rendererLost) throw e;
+                rendererLost = false;
+                return callOnce(script);
+            }
         }
     }
 

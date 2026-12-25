@@ -3,6 +3,7 @@ package app.noam.extension.chesscom.gamereview;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -13,13 +14,13 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -31,9 +32,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 import app.noam.extension.chesscom.Features;
+import app.noam.extension.chesscom.UiKit;
 import app.noam.extension.chesscom.Utils;
 import app.noam.extension.chesscom.settings.Strings;
 import app.noam.extension.chesscom.stockfish.BridgeSettings;
+import app.noam.extension.chesscom.theme.Accent;
 
 /**
  * Game Review asks who reviews the game: chess.com's servers, Stockfish on the phone, Stockfish on
@@ -85,6 +88,7 @@ public final class ReviewChooser {
         }
     }
 
+    private static final String PREF_LAST_REVIEWER = "last_reviewer";
     /** Opening a review can take two navigations (a dialog, then the screen); one choice covers both. */
     private static final long CHOICE_MS = 5_000;
 
@@ -92,6 +96,16 @@ public final class ReviewChooser {
     private static long chosenAt;
 
     private ReviewChooser() {}
+
+    private static String lastReviewer() {
+        SharedPreferences prefs = Features.preferences();
+        return prefs == null ? "" : prefs.getString(PREF_LAST_REVIEWER, "");
+    }
+
+    private static void rememberReviewer(GameReview.Mode mode) {
+        SharedPreferences prefs = Features.preferences();
+        if (prefs != null && mode != null) prefs.edit().putString(PREF_LAST_REVIEWER, mode.name()).apply();
+    }
 
     /**
      * Called first thing by navigate(activity, directions) and show(router, direction,
@@ -111,6 +125,7 @@ public final class ReviewChooser {
             .create();
         dialog.setView(buildSheet(activity, modes, picked -> {
             dialog.dismiss();
+            rememberReviewer(picked);
             if (picked == GameReview.Mode.LICHESS) {
                 if (GameReview.lichessMethod() == null) {
                     GameReview.askLichessMethod(activity, () -> lichess(activity, method, first, second, third));
@@ -127,7 +142,12 @@ public final class ReviewChooser {
         }));
         dialog.show();
         Window window = dialog.getWindow();
-        if (window != null) window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            int maxWidth = Math.min(Utils.dp(348),
+                (int) (activity.getResources().getDisplayMetrics().widthPixels * 0.88f));
+            window.setLayout(maxWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
         return true;
     }
 
@@ -136,33 +156,30 @@ public final class ReviewChooser {
     }
 
     private static View buildSheet(Context context, GameReview.Mode[] modes, OnPick onPick) {
-        int bg = 0xFF24221F;
-        int tileBg = 0xFF302D2A;
+        String last = lastReviewer();
+        int accent = Accent.current();
 
         LinearLayout sheet = new LinearLayout(context);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bgShape = new GradientDrawable();
-        bgShape.setColor(bg);
-        bgShape.setCornerRadius(Utils.dp(20));
-        sheet.setBackground(bgShape);
+        sheet.setBackground(UiKit.rounded(context, UiKit.SURFACE, 18, UiKit.LINE));
         sheet.setClipToOutline(true);
-        sheet.setPadding(Utils.dp(14), Utils.dp(18), Utils.dp(14), Utils.dp(16));
+        sheet.setPadding(Utils.dp(14), Utils.dp(16), Utils.dp(14), Utils.dp(14));
 
         TextView header = new TextView(context);
         header.setText(Strings.t("Game Review"));
-        header.setTextColor(0xFFFFFFFF);
-        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f);
+        header.setTextColor(UiKit.TEXT);
+        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
         header.setTypeface(Typeface.DEFAULT_BOLD);
         header.setGravity(Gravity.CENTER);
-        header.setPadding(Utils.dp(4), 0, Utils.dp(4), Utils.dp(14));
+        header.setPadding(Utils.dp(4), 0, Utils.dp(4), Utils.dp(13));
         sheet.addView(header, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // 5 modes -> 3 on top, 2 on bottom; 4 modes -> 2 + 2; <=3 -> single row.
         int topCount = modes.length == 4 ? 2 : Math.min(3, modes.length);
-        sheet.addView(buildTileRow(context, modes, 0, topCount, tileBg, onPick));
+        sheet.addView(buildTileRow(context, modes, 0, topCount, last, accent, onPick));
         if (modes.length > topCount) {
-            LinearLayout bottom = buildTileRow(context, modes, topCount, modes.length, tileBg, onPick);
+            LinearLayout bottom = buildTileRow(context, modes, topCount, modes.length, last, accent, onPick);
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             bp.topMargin = Utils.dp(10);
@@ -172,62 +189,72 @@ public final class ReviewChooser {
     }
 
     private static LinearLayout buildTileRow(Context context, GameReview.Mode[] modes,
-                                             int start, int end, int tileBg, OnPick onPick) {
+                                             int start, int end, String last, int accent, OnPick onPick) {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         int gap = Utils.dp(10);
         for (int i = start; i < end; i++) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             if (i > start) lp.setMarginStart(gap);
-            row.addView(buildTile(context, modes[i], tileBg, onPick), lp);
+            row.addView(buildTile(context, modes[i], modes[i].name().equals(last), accent, onPick), lp);
         }
         return row;
     }
 
-    private static View buildTile(Context context, GameReview.Mode mode, int tileBg, OnPick onPick) {
+    private static View buildTile(Context context, GameReview.Mode mode, boolean isLast, int accent, OnPick onPick) {
         int color = accentColor(mode);
+        FrameLayout card = new FrameLayout(context);
+        card.setBackground(UiKit.ripple(context, UiKit.ELEVATED, 14, 0));
+
         LinearLayout tile = new LinearLayout(context);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER_HORIZONTAL);
-        tile.setPadding(Utils.dp(8), Utils.dp(14), Utils.dp(8), Utils.dp(12));
-
-        GradientDrawable card = new GradientDrawable();
-        card.setColor(tileBg);
-        card.setCornerRadius(Utils.dp(14));
-        GradientDrawable mask = new GradientDrawable();
-        mask.setColor(Color.WHITE);
-        mask.setCornerRadius(Utils.dp(14));
-        tile.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), card, mask));
+        tile.setPadding(Utils.dp(8), Utils.dp(12), Utils.dp(8), Utils.dp(11));
 
         View icon = buildModeIcon(context, mode, color);
-        tile.addView(icon, new LinearLayout.LayoutParams(Utils.dp(36), Utils.dp(36)));
+        tile.addView(icon, new LinearLayout.LayoutParams(Utils.dp(30), Utils.dp(30)));
 
         TextView name = new TextView(context);
         name.setText(title(mode));
-        name.setTextColor(0xFFFFFFFF);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        name.setTextColor(UiKit.TEXT);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setGravity(Gravity.CENTER);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        np.topMargin = Utils.dp(9);
+        np.topMargin = Utils.dp(8);
         tile.addView(name, np);
 
         TextView sub = new TextView(context);
         sub.setText(badge(mode));
-        sub.setTextColor(0xFFA8A6A3);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        sub.setTextColor(UiKit.MUTED);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         sub.setGravity(Gravity.CENTER);
         sub.setSingleLine(true);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sp.topMargin = Utils.dp(2);
+        sp.topMargin = Utils.dp(1);
         tile.addView(sub, sp);
 
-        tile.setOnClickListener(v -> onPick.onPick(mode));
-        return tile;
+        card.addView(tile, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        if (isLast) {
+            View dot = new View(context);
+            GradientDrawable shape = new GradientDrawable();
+            shape.setShape(GradientDrawable.OVAL);
+            shape.setColor(accent | 0xFF000000);
+            dot.setBackground(shape);
+            FrameLayout.LayoutParams dpParams = new FrameLayout.LayoutParams(Utils.dp(5), Utils.dp(5),
+                Gravity.TOP | Gravity.END);
+            dpParams.setMargins(0, Utils.dp(7), Utils.dp(7), 0);
+            card.addView(dot, dpParams);
+        }
+
+        card.setOnClickListener(v -> onPick.onPick(mode));
+        return card;
     }
 
     private static String logoResource(GameReview.Mode mode) {
@@ -361,12 +388,11 @@ public final class ReviewChooser {
      * connect to, so the chooser sends the user to where both are set instead of reviewing nothing.
      */
     private static void askComputer(Activity activity) {
-        new AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(Strings.t("Stockfish on your computer"))
-            .setMessage("Set your computer's address and the token sf-bridge shows in More → Showshin's Patches "
-                + "→ Game Review, then pick it again.")
-            .setPositiveButton(Strings.t("OK"), null)
-            .show();
+        TextView msg = UiKit.text(activity,
+            Strings.t("Set your computer's address and token in More → Showshin's Patches → Game Review on your computer, then pick it again."),
+            13.5f, UiKit.MUTED);
+        UiKit.showDialog(activity, Strings.t("Game Review on your computer"), null, msg,
+            Strings.t("OK"), null, null, null, Accent.current());
     }
 
     /** Lichess's servers review it in chess.com's screen, or it opens on Lichess's analysis board. */

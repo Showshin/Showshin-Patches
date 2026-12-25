@@ -5,21 +5,25 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.method.ScrollingMovementMethod;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.ViewGroup;
-import android.widget.Button;
+import android.view.WindowInsets;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** The log screen: what this app logged, with Copy, Share and Refresh. */
+import app.noam.extension.chesscom.UiKit;
+import app.noam.extension.chesscom.settings.Strings;
+import app.noam.extension.chesscom.theme.Accent;
+
+/** The log screen in the Chess Studio design language: Copy, Share, and Refresh. */
 public final class LogsActivity extends Activity {
     private TextView text;
     private String shown = "";
@@ -27,44 +31,47 @@ public final class LogsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().setStatusBarColor(UiKit.BG);
+        getWindow().setNavigationBarColor(UiKit.BG);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFF121212);
-        root.setPadding(dp(20), dp(28), dp(20), dp(20));
+        root.setBackgroundColor(UiKit.BG);
 
-        TextView title = new TextView(this);
-        title.setText("App logs");
-        title.setTextColor(0xFFFFFFFF);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        root.addView(title);
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(14), dp(12), dp(14), dp(10));
+        header.addView(UiKit.backButton(this, this::finish));
 
-        TextView subtitle = new TextView(this);
-        subtitle.setText("This app's own entries, newest last. Android hands an app only its own logs, "
-            + "so other apps do not appear here.");
-        subtitle.setTextColor(0xFFB3B3B3);
-        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        subtitle.setPadding(0, dp(8), 0, dp(18));
-        root.addView(subtitle);
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        TextView title = UiKit.text(this, Strings.t("App logs"), 16.5f, UiKit.TEXT);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        titles.addView(title);
+        TextView subtitle = UiKit.text(this, Strings.t("Kept locally on this phone."), 12, UiKit.MUTED);
+        subtitle.setPadding(0, dp(1), 0, 0);
+        titles.addView(subtitle);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tp.setMarginStart(dp(12));
+        header.addView(titles, tp);
+        root.addView(header);
 
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable boxBackground = new GradientDrawable();
-        boxBackground.setColor(0xFF1A1A1A);
-        boxBackground.setCornerRadius(dp(12));
-        boxBackground.setStroke(dp(1), 0xFF2E2E2E);
-        box.setBackground(boxBackground);
-        box.setPadding(dp(14), dp(14), dp(14), dp(14));
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(14), dp(4), dp(14), dp(14));
+
+        LinearLayout box = UiKit.card(this);
+        box.setPadding(dp(12), dp(12), dp(12), dp(12));
         LinearLayout.LayoutParams boxParams = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        boxParams.bottomMargin = dp(18);
+        boxParams.bottomMargin = dp(12);
         box.setLayoutParams(boxParams);
 
         ScrollView vertical = new ScrollView(this);
         HorizontalScrollView horizontal = new HorizontalScrollView(this);
         text = new TextView(this);
-        text.setTextColor(0xFF9FD3A0);
+        text.setTextColor(0xFFC9D5C4);
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         text.setTypeface(Typeface.MONOSPACE);
         text.setHorizontallyScrolling(true);
@@ -72,54 +79,52 @@ public final class LogsActivity extends Activity {
         horizontal.addView(text);
         vertical.addView(horizontal);
         box.addView(vertical);
-        root.addView(box);
+        body.addView(box);
 
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
-        root.addView(buttons);
 
-        Button copy = button("Copy");
-        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(0, dp(48), 1f);
-        copyParams.rightMargin = dp(6);
-        copy.setLayoutParams(copyParams);
-        copy.setBackground(rounded(0xFF34495E));
-        copy.setTextColor(Color.WHITE);
-        copy.setTextSize(14);
-        copy.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView copy = UiKit.secondaryButton(this, Strings.t("Copy"));
+        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        copyParams.setMarginEnd(dp(8));
         copy.setOnClickListener(view -> {
             copy(shown);
-            Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Strings.t("Copied"), Toast.LENGTH_SHORT).show();
         });
-        buttons.addView(copy);
+        buttons.addView(copy, copyParams);
 
-        Button share = button("Share");
-        LinearLayout.LayoutParams shareParams = new LinearLayout.LayoutParams(0, dp(48), 1f);
-        shareParams.leftMargin = dp(6);
-        shareParams.rightMargin = dp(6);
-        share.setLayoutParams(shareParams);
-        share.setBackground(rounded(0xFF2E7D32));
-        share.setTextColor(Color.WHITE);
-        share.setTextSize(14);
-        share.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView share = UiKit.cta(this, Strings.t("Share"), Accent.current());
+        LinearLayout.LayoutParams shareParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        shareParams.setMarginEnd(dp(8));
         share.setOnClickListener(view -> share(shown));
-        buttons.addView(share);
+        buttons.addView(share, shareParams);
 
-        Button refresh = button("Refresh");
-        LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(0, dp(48), 1f);
-        refreshParams.leftMargin = dp(6);
-        refresh.setLayoutParams(refreshParams);
-        refresh.setBackground(rounded(0xFF3A3A3A));
-        refresh.setTextColor(Color.WHITE);
-        refresh.setTextSize(14);
-        refresh.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView refresh = UiKit.secondaryButton(this, Strings.t("Refresh"));
         refresh.setOnClickListener(view -> load());
-        buttons.addView(refresh);
+        buttons.addView(refresh, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        body.addView(buttons);
+        root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            int top, bottom;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                top = bars.top;
+                bottom = bars.bottom;
+            } else {
+                top = insets.getSystemWindowInsetTop();
+                bottom = insets.getSystemWindowInsetBottom();
+            }
+            header.setPadding(dp(14), top + dp(10), dp(14), dp(10));
+            body.setPadding(dp(14), dp(4), dp(14), bottom + dp(14));
+            return insets;
+        });
 
         setContentView(root);
         load();
     }
 
-    /** Reads the file off the main thread: it is small, but the screen should not wait for it. */
     private void load() {
         text.setText("Reading...");
         new Thread(() -> {
@@ -132,34 +137,20 @@ public final class LogsActivity extends Activity {
         }, "morphe-logs-read").start();
     }
 
-    private void copy(String text) {
+    private void copy(String value) {
         ClipboardManager manager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        if (manager != null) manager.setPrimaryClip(ClipData.newPlainText("Chess.com logs", text));
+        if (manager != null) manager.setPrimaryClip(ClipData.newPlainText("Chess.com logs", value));
     }
 
-    private void share(String text) {
+    private void share(String value) {
         Intent send = new Intent(Intent.ACTION_SEND);
         send.setType("text/plain");
         send.putExtra(Intent.EXTRA_SUBJECT, "Chess.com logs");
-        send.putExtra(Intent.EXTRA_TEXT, text);
+        send.putExtra(Intent.EXTRA_TEXT, value);
         startActivity(Intent.createChooser(send, "Share the log"));
     }
 
-    private Button button(String value) {
-        Button button = new Button(this);
-        button.setText(value);
-        button.setAllCaps(false);
-        return button;
-    }
-
-    private GradientDrawable rounded(int color) {
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(color);
-        background.setCornerRadius(dp(8));
-        return background;
-    }
-
     private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
+        return UiKit.dp(this, value);
     }
 }

@@ -6,11 +6,12 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -43,6 +44,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
+import app.noam.extension.chesscom.UiKit;
 import app.noam.extension.chesscom.Utils;
 import app.noam.extension.chesscom.settings.Strings;
 import app.noam.extension.chesscom.theme.Accent;
@@ -65,14 +67,52 @@ public final class ChessigmaActivity extends Activity {
         "hotjar.com", "sentry.io",
     };
 
+    /** Auto-dismisses Chessigma's "Deep review of your game" / sign-in upsell modals so analysis shows directly. */
+    private static final String DISMISS_UPSELL_JS =
+        "(function(){"
+            + "if(window.__ssClean)return;window.__ssClean=1;"
+            + "function hit(t){t=(t||'').toLowerCase();"
+            + "return t.indexOf('deep review of your game')>=0"
+            + "||t.indexOf('sign in · get it free')>=0"
+            + "||t.indexOf('by froggy')>=0"
+            + "||(t.indexOf('classic report')>=0&&t.indexOf('puzzles from your blunders')>=0);}"
+            + "function sweep(){"
+            + "var els=document.querySelectorAll('[role=\"dialog\"],[aria-modal=\"true\"],.fixed,[class*=\"modal\"],[class*=\"overlay\"],[class*=\"backdrop\"]');"
+            + "for(var i=0;i<els.length;i++){"
+            + "var el=els[i];if(!el||el.style.display==='none')continue;"
+            + "var txt=el.innerText||el.textContent||'';"
+            + "if(!hit(txt))continue;"
+            + "var clicked=false;"
+            + "var btns=el.querySelectorAll('button,[role=\"button\"]');"
+            + "for(var j=0;j<btns.length;j++){"
+            + "var b=btns[j],a=((b.getAttribute('aria-label')||'')+' '+(b.innerText||'')).toLowerCase();"
+            + "if(a.indexOf('close')>=0||a.indexOf('dismiss')>=0||a.trim()==='x'||a.trim()==='×'||(b.querySelector('svg')&&!(b.innerText||'').trim())){"
+            + "try{b.click();clicked=true;break;}catch(e){}}"
+            + "}"
+            + "if(!clicked){"
+            + "var target=el;"
+            + "while(target.parentElement&&target.parentElement!==document.body&&getComputedStyle(target.parentElement).position==='fixed'){target=target.parentElement;}"
+            + "target.style.setProperty('display','none','important');"
+            + "}"
+            + "if(document.body){document.body.style.overflow='';document.body.style.pointerEvents='';}"
+            + "if(document.documentElement){document.documentElement.style.overflow='';}"
+            + "}"
+            + "}"
+            + "sweep();"
+            + "setTimeout(sweep,400);setTimeout(sweep,1200);setTimeout(sweep,2500);"
+            + "if(document.body&&window.MutationObserver){"
+            + "new MutationObserver(sweep).observe(document.body,{childList:true,subtree:true});"
+            + "}"
+            + "})();";
+
     static void open(Context context, String pgn) {
         Utils.startScreen(context, new Intent(context, ChessigmaActivity.class).putExtra(EXTRA_PGN, pgn));
     }
 
-    private static final int BACKGROUND = 0xFF161512;
-    private static final int BAR = 0xFF262421;
-    private static final int TEXT = 0xFFFFFFFF;
-    private static final int TEXT_SECONDARY = 0xFFB4B2B0;
+    private static final int BACKGROUND = UiKit.BG;
+    private static final int BAR = UiKit.SURFACE;
+    private static final int TEXT = UiKit.TEXT;
+    private static final int TEXT_SECONDARY = UiKit.MUTED;
 
     private WebView web;
     private ProgressBar progress;
@@ -95,19 +135,34 @@ public final class ChessigmaActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(BAR);
-        bar.setMinimumHeight(dp(56));
-        View back = icon("glyph_arrow_chevron_left", "Back");
-        back.setOnClickListener(view -> finish());
-        bar.addView(back, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        bar.setPadding(dp(12), dp(8), dp(12), dp(8));
+        bar.addView(UiKit.backButton(this, this::finish));
+
+        ImageView logo = UiKit.glyph(this, "morphe_logo_chessigma", 0);
+        if (logo != null) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(22), dp(22));
+            lp.setMarginStart(dp(10));
+            bar.addView(logo, lp);
+        }
+
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
-        TextView title = text("Chessigma", 20, TEXT);
+        TextView title = text("Chessigma", 15, TEXT);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         titles.addView(title);
-        titles.addView(text(Strings.t("Game Review with Chessigma"), 13, TEXT_SECONDARY));
-        bar.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView browser = text(Strings.t("Open in browser"), 14, Accent.current());
-        browser.setPadding(dp(12), dp(12), dp(16), dp(12));
+        TextView sub = text(Strings.t("Game Review with Chessigma"), 11, TEXT_SECONDARY);
+        sub.setSingleLine(true);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        titles.addView(sub);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tp.setMarginStart(dp(10));
+        tp.setMarginEnd(dp(8));
+        bar.addView(titles, tp);
+
+        TextView browser = text(Strings.t("Open in browser"), 12, TEXT);
+        browser.setTypeface(Typeface.DEFAULT_BOLD);
+        browser.setPadding(dp(11), dp(7), dp(11), dp(7));
+        browser.setBackground(UiKit.ripple(this, UiKit.ELEVATED, 10, UiKit.LINE));
         browser.setOnClickListener(view -> {
             if (pageUrl != null) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(pageUrl)));
         });
@@ -117,7 +172,9 @@ public final class ChessigmaActivity extends Activity {
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setIndeterminate(true);
-        root.addView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)));
+        progress.setProgressTintList(ColorStateList.valueOf(Accent.current() | 0xFF000000));
+        progress.setIndeterminateTintList(ColorStateList.valueOf(Accent.current() | 0xFF000000));
+        root.addView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
 
         FrameLayout content = new FrameLayout(this);
         web = new WebView(this);
@@ -154,6 +211,9 @@ public final class ChessigmaActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 pageUrl = url;
+                if (url != null && url.contains("chessigma.com")) {
+                    view.evaluateJavascript(DISMISS_UPSELL_JS, null);
+                }
             }
 
             @RequiresApi(26)
@@ -192,7 +252,7 @@ public final class ChessigmaActivity extends Activity {
                 top = insets.getSystemWindowInsetTop();
                 bottom = insets.getSystemWindowInsetBottom();
             }
-            bar.setPadding(0, top, 0, 0);
+            bar.setPadding(dp(12), top + dp(8), dp(12), dp(8));
             content.setPadding(0, 0, 0, bottom);
             return insets;
         });
@@ -329,29 +389,6 @@ public final class ChessigmaActivity extends Activity {
             web = null;
         }
         super.onDestroy();
-    }
-
-    private View icon(String name, String description) {
-        int id = Utils.resourceId(name, "drawable");
-        if (id != 0) {
-            try {
-                Drawable drawable = getDrawable(id);
-                if (drawable != null) {
-                    ImageView image = new ImageView(this);
-                    drawable.setTint(TEXT);
-                    image.setImageDrawable(drawable);
-                    image.setScaleType(ImageView.ScaleType.CENTER);
-                    image.setContentDescription(description);
-                    return image;
-                }
-            } catch (Throwable ignored) {
-                // Falls back to the text below.
-            }
-        }
-        TextView text = text("‹", 28, TEXT);
-        text.setGravity(Gravity.CENTER);
-        text.setContentDescription(description);
-        return text;
     }
 
     private TextView text(String value, int sp, int color) {

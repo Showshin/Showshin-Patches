@@ -1,6 +1,5 @@
 package app.noam.extension.chesscom.settings;
 
-import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
@@ -16,29 +15,26 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
-import android.view.animation.AccelerateDecelerateInterpolator;
-import android.widget.ImageView;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -46,11 +42,17 @@ import java.io.IOException;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 import app.noam.extension.chesscom.Features;
+import app.noam.extension.chesscom.UiKit;
 import app.noam.extension.chesscom.Utils;
 import app.noam.extension.chesscom.arcade.ArcadePreview;
 import app.noam.extension.chesscom.board.BoardColors;
@@ -72,85 +74,93 @@ import app.noam.extension.chesscom.stockfish.NetEngine;
 import app.noam.extension.chesscom.theme.Accent;
 
 /**
- * The Showshin's Patches screens, built in code in chess.com's dark settings style. Features with
- * options open their own page. The screen is a plain view tree, so a host can be either a window
- * of its own ({@link MorpheSettingsActivity}) or a dialog ({@link SettingsDialog}): a root mount
- * only gets the stock app's manifest, and a new activity cannot be started from there.
+ * Showshin's Patches screens in the Chess Studio design language (Bento Command main hub +
+ * unified subpages, Welcome onboarding with Give a star, and Chess Studio sheets). Works inside
+ * both {@link MorpheSettingsActivity} and {@link SettingsDialog} (root mount).
  */
 public final class SettingsScreen extends ContextWrapper {
     private static final String TITLE = "Showshin's Patches";
-    /** Where a wrong Brilliant mark is reported: the game, the move, and what chess.com says. */
     private static final String REPORT_BRILLIANT =
-        "https://github.com/Showshin/Showshin-Patches/issues/new"
-            + "?title=Wrong%20Brilliant%20mark&body=Game%3A%20%0AMove%3A%20%0AWhat%20chess.com%20says%3A%20%0A";
-    private static final String ISSUES_URL =
-        "https://github.com/Showshin/Showshin-Patches/issues/new";
-    private static final int TEXT = 0xFFFFFFFF;
-    private static final int TEXT_SECONDARY = 0xFFB4B2B0;
-    /** Features that take effect when the app starts. */
+        UiKit.REPO_URL + "/issues/new?title=Wrong%20Brilliant%20mark&body=Game%3A%20%0AMove%3A%20%0AWhat%20chess.com%20says%3A%20%0A";
+    private static final String ISSUES_URL = UiKit.REPO_URL + "/issues/new";
     private static final List<String> NEED_RESTART = Arrays.asList(
-        Features.ACCENT, Features.NO_ADS, Features.CUSTOM_TABS, Features.LOGS,
-        Features.DISABLE_TELEMETRY);
+        Features.ACCENT, Features.NO_ADS, Features.CUSTOM_TABS, Features.LOGS, Features.DISABLE_TELEMETRY);
 
-    /** A change waits for the app to restart; kept across these screens until it does. */
+    private static final String GRP_ADV_REVIEW = "Advanced analysis";
+    private static final String GRP_LOOK = "Board & Look";
+    private static final String GRP_PLAY = "Play & Unlocks";
+    private static final String GRP_PRIVACY = "Clean & Privacy";
+    private static final String GRP_SUPPORT = "Connect & Support";
+
+    private static final String[][] GROUP_DEFS = {
+        {GRP_ADV_REVIEW, Features.GREAT_MOVES, Features.COMPUTER_REVIEW, Features.NETWORK_SCAN},
+        {GRP_LOOK, Features.THEME_UNLOCK, Features.ARCADE, Features.ARROWS, Features.ARROWS_REVIEWS,
+            Features.CUSTOM_HOME, Features.CUSTOM_TABS},
+        {GRP_PLAY, Features.PREMIUM_UNLOCK, Features.BOT_UNLOCK, Features.UNLIMITED_COACH,
+            Features.SHORT_TIME_CONTROLS},
+        {GRP_PRIVACY, Features.NO_ADS, Features.HIDE_PREMIUM, Features.LIMIT_TOASTS,
+            Features.NO_RATING_PROMPTS, Features.DISABLE_TELEMETRY, Features.DISABLE_FLAG_SECURE},
+        {GRP_SUPPORT, Features.DISCORD, Features.LOGS},
+    };
+
+    private static final Set<String> HERO_IDS = new HashSet<>(Arrays.asList(
+        Features.GAME_REVIEW, Features.LICHESS_PUZZLES,
+        Features.BOARD_COLORS, Features.ACCENT, Features.STOCKFISH));
+
+    /** Remembers which collapsible groups are open across re-renders in the same process. */
+    private static final Set<String> openGroups = new HashSet<>(Arrays.asList(GRP_ADV_REVIEW, GRP_SUPPORT));
     private static boolean restartPending;
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    /** The host's window, for the system bar colours; null while there is none. */
     private Window window;
-    /** What the host does on the last back: the activity finishes, the dialog dismisses. */
     private Runnable close;
     private boolean closed;
     private Thread computerWorker;
     private boolean benchmarkingComputer;
+    private BridgeBenchmark.Report lastBenchmark;
+    private String lastBenchmarkError;
+    private Boolean lastPingOk;
+    private String lastPingMessage;
+    private boolean scanningNetwork;
+    private BridgeDiscovery.Result lastScanResult;
+    private int lastScanPort;
+    private int topInset;
 
-    private int backgroundColor, cardColor, lineColor, accent;
+    private int accent;
     private String page;
     private LinearLayout root, bar, list;
-    private TextView titleView;
+    private View sparkleWrap;
+    private TextView titleView, subtitleView, langPill;
     private View restartBar;
     private TextView restartMessage, restartButton;
-    private ValueAnimator glow;
-    /** The welcome screens: which one is showing, and the button that goes on. */
     private int welcomeStep;
     private LinearLayout welcomeBar;
     private TextView welcomeButton;
     private static final String WELCOME_THANKS = "thanks", WELCOME_REVIEWS = "reviews", WELCOME_PUZZLES = "puzzles";
 
+    interface Pages {
+        void open(String page);
+    }
+
+    private Pages pages;
+
     SettingsScreen(Context base) {
         super(base);
     }
 
-    /** The window the screen is drawn in, for the status and navigation bar colours. */
-    void window(Window window) {
-        this.window = window;
-    }
+    void window(Window window) { this.window = window; }
+    void onClose(Runnable close) { this.close = close; }
+    void pages(Pages pages) { this.pages = pages; }
+    int welcomeStep() { return welcomeStep; }
 
-    /** What the host closes when the last back is pressed. */
-    void onClose(Runnable close) {
-        this.close = close;
-    }
-
-    int welcomeStep() {
-        return welcomeStep;
-    }
-
-    void resume() {
-        render();
-        if (glow != null) glow.resume();
-    }
-
-    void pause() {
-        if (glow != null) glow.pause();
-    }
+    void resume() { render(); }
+    void pause() {}
 
     void destroy() {
         closed = true;
         if (computerWorker != null) computerWorker.interrupt();
-        if (glow != null) glow.cancel();
     }
 
-    /** Builds the screen for a page (null for the main list); the host adds the view to its window. */
     View create(String startPage, int startWelcomeStep) {
         page = startPage;
         welcomeStep = startWelcomeStep;
@@ -158,34 +168,25 @@ public final class SettingsScreen extends ContextWrapper {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
 
-        bar = toolbar(title());
-        root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT));
+        bar = buildToolbar();
+        root.addView(bar, matchWrap());
 
         ScrollView scroll = new ScrollView(this);
         scroll.setClipToPadding(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(0, 0, 0, dp(16));
+        list.setPadding(0, 0, 0, dp(20));
         scroll.addView(list);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         welcomeBar = new LinearLayout(this);
         welcomeBar.setPadding(dp(16), dp(10), dp(16), dp(14));
-        welcomeButton = text("", 16, TEXT);
-        welcomeButton.setTypeface(Typeface.DEFAULT_BOLD);
-        welcomeButton.setGravity(Gravity.CENTER);
-        welcomeButton.setPadding(0, dp(14), 0, dp(14));
-        welcomeBar.addView(welcomeButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(welcomeBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(welcomeBar, matchWrap());
 
-        restartBar = restartBar();
-        root.addView(restartBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT));
+        restartBar = buildRestartBar();
+        root.addView(restartBar, matchWrap());
 
-        // The app targets an SDK where activities draw edge to edge: keep content off the bars.
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             int top;
             int bottom;
@@ -197,7 +198,8 @@ public final class SettingsScreen extends ContextWrapper {
                 top = insets.getSystemWindowInsetTop();
                 bottom = insets.getSystemWindowInsetBottom();
             }
-            bar.setPadding(bar.getPaddingLeft(), top, bar.getPaddingRight(), 0);
+            topInset = top;
+            applyTopInset();
             root.setPadding(0, 0, 0, bottom);
             return insets;
         });
@@ -205,10 +207,13 @@ public final class SettingsScreen extends ContextWrapper {
         return root;
     }
 
-    /**
-     * Back: a step back on the welcome screens, otherwise the host closes the screen. A page is
-     * its own window on a normal install, so back from one closes it, as it always did.
-     */
+    private void applyTopInset() {
+        if (bar == null || list == null) return;
+        boolean isWelcome = Features.PAGE_WELCOME.equals(page);
+        bar.setPadding(dp(14), topInset + dp(10), dp(14), dp(10));
+        list.setPadding(0, isWelcome ? topInset + dp(8) : 0, 0, dp(28));
+    }
+
     boolean goBack() {
         if (Features.PAGE_WELCOME.equals(page) && welcomeStep > 0) {
             welcomeStep--;
@@ -240,33 +245,67 @@ public final class SettingsScreen extends ContextWrapper {
 
     private void render() {
         if (list == null) return;
-        backgroundColor = 0xFF262421;
-        cardColor = 0xFF312E2B;
-        lineColor = 0xFF3C3A37;
         accent = Accent.current();
-        root.setBackgroundColor(backgroundColor);
-        bar.setBackgroundColor(backgroundColor);
-        restartBar.setBackgroundColor(cardColor);
-        restartBar.setVisibility(restartPending ? View.VISIBLE : View.GONE);
-        welcomeBar.setBackgroundColor(backgroundColor);
-        welcomeBar.setVisibility(Features.PAGE_WELCOME.equals(page) ? View.VISIBLE : View.GONE);
-        GradientDrawable next = new GradientDrawable();
-        next.setColor(accent | 0xFF000000);
-        next.setCornerRadius(dp(14));
-        welcomeButton.setBackground(next);
-        welcomeButton.setTextColor(contrast(accent));
-        GradientDrawable button = new GradientDrawable();
-        button.setColor(accent | 0xFF000000);
-        button.setCornerRadius(dp(18));
-        restartButton.setBackground(button);
-        restartButton.setTextColor(contrast(accent));
-        if (restartMessage != null) restartMessage.setText(Strings.t("Restart the app to apply your changes"));
-        restartButton.setText(Strings.t("Restart"));
-        if (window != null) {
-            window.setStatusBarColor(backgroundColor);
-            window.setNavigationBarColor(restartPending ? cardColor : backgroundColor);
-        }
+        boolean isMain = page == null;
+        boolean isWelcome = Features.PAGE_WELCOME.equals(page);
+
+        root.setBackgroundColor(UiKit.BG);
+        bar.setBackgroundColor(UiKit.BG);
+        bar.setVisibility(isWelcome ? View.GONE : View.VISIBLE);
+        applyTopInset();
+
+        // Update toolbar state cleanly for both Activity and SettingsDialog (root mount).
         if (titleView != null) titleView.setText(title());
+        if (sparkleWrap != null) {
+            sparkleWrap.setVisibility(isMain ? View.VISIBLE : View.GONE);
+            if (isMain && sparkleWrap instanceof LinearLayout) {
+                ((LinearLayout) sparkleWrap).removeAllViews();
+                ((LinearLayout) sparkleWrap).addView(UiKit.sparkleIcon(this, 16, accent));
+            }
+        }
+        if (subtitleView != null) {
+            if (isMain) {
+                List<Features.Feature> patched = Features.patched();
+                int enabled = 0;
+                for (Features.Feature f : patched) if (Features.isEnabled(f.id)) enabled++;
+                subtitleView.setText("v" + patchVersion() + " · " + enabled + "/" + patched.size() + " " + Strings.t("on"));
+                subtitleView.setVisibility(View.VISIBLE);
+            } else {
+                subtitleView.setVisibility(View.GONE);
+            }
+        }
+        if (langPill != null) {
+            langPill.setVisibility(isMain ? View.VISIBLE : View.GONE);
+            langPill.setText(Strings.resolved().toUpperCase(Locale.ROOT));
+            langPill.setBackground(UiKit.ripple(this, UiKit.SURFACE, 10, UiKit.LINE));
+        }
+
+        restartBar.setBackgroundColor(UiKit.SURFACE);
+        restartBar.setVisibility(restartPending && !isWelcome ? View.VISIBLE : View.GONE);
+        if (restartMessage != null) restartMessage.setText(Strings.t("Restart the app to apply your changes"));
+        if (restartButton != null) {
+            LinearLayout parent = (LinearLayout) restartButton.getParent();
+            int idx = parent.indexOfChild(restartButton);
+            parent.removeView(restartButton);
+            restartButton = UiKit.cta(this, Strings.t("Restart"), accent);
+            restartButton.setPadding(dp(16), dp(8), dp(16), dp(11));
+            restartButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            restartButton.setOnClickListener(v -> restartApp());
+            parent.addView(restartButton, idx);
+        }
+
+        welcomeBar.setBackgroundColor(UiKit.BG);
+        welcomeBar.setVisibility(isWelcome ? View.VISIBLE : View.GONE);
+        if (isWelcome) {
+            welcomeBar.removeAllViews();
+            welcomeButton = UiKit.cta(this, "", accent);
+            welcomeBar.addView(welcomeButton, matchWrap());
+        }
+
+        if (window != null) {
+            window.setStatusBarColor(UiKit.BG);
+            window.setNavigationBarColor(restartPending && !isWelcome ? UiKit.SURFACE : UiKit.BG);
+        }
 
         list.removeAllViews();
         if (Features.PAGE_HOME.equals(page)) renderHome();
@@ -284,51 +323,34 @@ public final class SettingsScreen extends ContextWrapper {
         else if (Features.PAGE_LOGS.equals(page)) renderLogs();
         else if (Features.PAGE_REPORT_BUG.equals(page)) renderFeedback(true);
         else if (Features.PAGE_REQUEST_FEATURE.equals(page)) renderFeedback(false);
-        else if (Features.PAGE_WELCOME.equals(page)) renderWelcome();
+        else if (isWelcome) renderWelcome();
         else renderMain();
     }
 
-    /** Another page of this screen: a new window on a normal install, the same screen in a dialog. */
-    interface Pages {
-        void open(String page);
-    }
-
-    private Pages pages;
-
-    void pages(Pages pages) {
-        this.pages = pages;
-    }
-
-    /** Another page: its own window when the host has one, in place when it does not. */
     private void open(String target) {
         if (pages != null) pages.open(target);
         else showPage(target);
     }
 
-    /** Another page in this same window. */
     void showPage(String target) {
         page = target;
         render();
     }
 
-    /** A result from a worker, back on the main thread. */
     private void runOnUiThread(Runnable action) {
         if (Looper.myLooper() == Looper.getMainLooper()) action.run();
         else main.post(action);
     }
 
-    /** Closes the host: the activity finishes, the dialog dismisses. */
     private void close() {
         if (close != null) close.run();
     }
 
-    /** The activity the screen is drawn in: both hosts are built on one. */
     private Activity activity() {
         Context base = getBaseContext();
         return base instanceof Activity ? (Activity) base : Utils.topActivity();
     }
 
-    /** Opens a web address in whatever the phone has for it (the chess.com app, a browser). */
     private void browse(String url) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
@@ -343,7 +365,6 @@ public final class SettingsScreen extends ContextWrapper {
         render();
     }
 
-    /** Starts the app afresh, as Settings would after a force stop. */
     private void restartApp() {
         try {
             Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
@@ -357,64 +378,654 @@ public final class SettingsScreen extends ContextWrapper {
         }
     }
 
-    private void renderMain() {
-        list.addView(header("General"));
-        LinearLayout general = card();
-        list.addView(general, cardParams());
-        general.addView(actionRow("Language", Strings.currentLabel(), this::pickLanguage));
+    private void onFeatureToggled(String id, boolean checked) {
+        Features.setEnabled(id, checked);
+        if (Features.DISABLE_FLAG_SECURE.equals(id) && checked) FlagSecure.applyAll();
+        if (NEED_RESTART.contains(id)) restartNeeded();
+        else render();
+    }
 
-        List<Features.Feature> features = Features.patched();
-        if (features.isEmpty()) {
+    // ==================== MAIN BENTO HUB ====================
+
+    private void renderMain() {
+        List<Features.Feature> patched = Features.patched();
+        if (patched.isEmpty()) {
             list.addView(caption("No features were selected when this app was patched."));
             return;
         }
-        for (String section : Features.SECTIONS) {
-            LinearLayout group = null;
-            for (Features.Feature feature : features) {
-                if (!section.equals(feature.section)) continue;
-                if (group == null) {
-                    list.addView(header(section));
-                    group = card();
-                    list.addView(group, cardParams());
-                } else {
-                    group.addView(divider(56));
+        Map<String, Features.Feature> byId = new HashMap<>();
+        for (Features.Feature f : patched) byId.put(f.id, f);
+
+        // Tier 1: 2 Main Hero Bento Tiles (Game Review + Lichess Puzzles)
+        List<View> tier1 = new ArrayList<>();
+        if (byId.containsKey(Features.GAME_REVIEW)) tier1.add(buildReviewHero(byId.get(Features.GAME_REVIEW)));
+        if (byId.containsKey(Features.LICHESS_PUZZLES)) tier1.add(buildPuzzlesHero(byId.get(Features.LICHESS_PUZZLES)));
+        if (!tier1.isEmpty()) list.addView(bentoRow(tier1, 12), cardParams(8));
+
+        // Tier 2: 3 Compact Core Bento Tiles (Board colors · Accent · Stockfish analysis)
+        List<View> tier2 = new ArrayList<>();
+        if (byId.containsKey(Features.BOARD_COLORS)) tier2.add(buildBoardTile(byId.get(Features.BOARD_COLORS)));
+        if (byId.containsKey(Features.ACCENT)) tier2.add(buildAccentTile(byId.get(Features.ACCENT)));
+        if (byId.containsKey(Features.STOCKFISH)) tier2.add(buildStockfishTile(byId.get(Features.STOCKFISH)));
+        if (!tier2.isEmpty()) list.addView(bentoRow(tier2, 12), cardParams(12));
+
+        // Tier 3: 5 Collapsible Accordion Groups holding all remaining patched features + support actions
+        Map<String, List<Features.Feature>> grouped = new LinkedHashMap<>();
+        Set<String> placed = new HashSet<>(HERO_IDS);
+        int remainingCount = 0;
+        for (String[] def : GROUP_DEFS) {
+            List<Features.Feature> items = new ArrayList<>();
+            for (int i = 1; i < def.length; i++) {
+                Features.Feature f = byId.get(def[i]);
+                if (f != null) {
+                    items.add(f);
+                    placed.add(f.id);
+                    remainingCount++;
                 }
-                group.addView(featureRow(feature));
             }
-            if ("Help".equals(section)) {
-                if (group == null) {
-                    list.addView(header(section));
-                    group = card();
-                    list.addView(group, cardParams());
-                } else {
-                    group.addView(divider(56));
+            if (!items.isEmpty() || GRP_SUPPORT.equals(def[0])) grouped.put(def[0], items);
+        }
+        // Any feature not listed in GROUP_DEFS still appears under Connect & Support so nothing is ever hidden.
+        for (Features.Feature f : patched) {
+            if (!placed.contains(f.id)) {
+                List<Features.Feature> sup = grouped.get(GRP_SUPPORT);
+                if (sup == null) {
+                    sup = new ArrayList<>();
+                    grouped.put(GRP_SUPPORT, sup);
                 }
-                group.addView(actionRow("Report a bug", "Send a bug report via GitHub Issues.",
-                    () -> open(Features.PAGE_REPORT_BUG)));
-                group.addView(divider(16));
-                group.addView(actionRow("Request a feature", "Suggest a new feature via GitHub Issues.",
-                    () -> open(Features.PAGE_REQUEST_FEATURE)));
+                sup.add(f);
+                remainingCount++;
             }
         }
-        list.addView(caption("Only the features selected when the app was patched are listed."));
+
+        // Expand/Collapse all toolbar
+        LinearLayout toolbarRow = new LinearLayout(this);
+        toolbarRow.setOrientation(LinearLayout.HORIZONTAL);
+        toolbarRow.setGravity(Gravity.CENTER_VERTICAL);
+        toolbarRow.setPadding(dp(20), dp(22), dp(20), dp(10));
+        TextView othersLabel = text(Strings.t("Other features") + " (" + remainingCount + ")", 12.5f, UiKit.MUTED);
+        othersLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        toolbarRow.addView(othersLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        boolean allOpen = openGroups.containsAll(grouped.keySet());
+        TextView toggleAll = text(Strings.t(allOpen ? "Collapse all" : "Expand all"), 12.5f, accent);
+        toggleAll.setTypeface(Typeface.DEFAULT_BOLD);
+        toggleAll.setPadding(dp(8), dp(4), dp(4), dp(4));
+        toggleAll.setOnClickListener(v -> {
+            if (openGroups.containsAll(grouped.keySet())) openGroups.clear();
+            else openGroups.addAll(grouped.keySet());
+            render();
+        });
+        toolbarRow.addView(toggleAll);
+        list.addView(toolbarRow, matchWrap());
+
+        for (Map.Entry<String, List<Features.Feature>> entry : grouped.entrySet()) {
+            list.addView(buildAccordionGroup(entry.getKey(), entry.getValue()), cardParams(12));
+        }
+    }
+
+    private LinearLayout bentoRow(List<View> tiles, int gapDp) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        int gap = dp(gapDp);
+        for (int i = 0; i < tiles.size(); i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.setMarginStart(gap);
+            row.addView(tiles.get(i), lp);
+        }
+        return row;
+    }
+
+    private View buildReviewHero(Features.Feature feature) {
+        boolean on = Features.isEnabled(feature.id);
+        LinearLayout card = card();
+        card.setPadding(dp(16), dp(15), dp(16), dp(15));
+        card.setMinimumHeight(dp(126));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout logos = new LinearLayout(this);
+        logos.setOrientation(LinearLayout.HORIZONTAL);
+        logos.setGravity(Gravity.CENTER_VERTICAL);
+        addMiniLogo(logos, "morphe_logo_chesscom", 0);
+        addMiniLogo(logos, "morphe_logo_lichess", -4);
+        addMiniLogo(logos, "morphe_logo_chessigma", -4);
+        if (logos.getChildCount() == 0) {
+            View fallback = UiKit.glyph(this, feature.icon, accent);
+            if (fallback != null) logos.addView(fallback, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        }
+        top.addView(logos, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        top.addView(new UiKit.PillSwitch(this, on, true, accent, c -> onFeatureToggled(feature.id, c)));
+        card.addView(top, matchWrap());
+
+        View spacer = new View(this);
+        card.addView(spacer, new LinearLayout.LayoutParams(0, 0, 1f));
+
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView name = text(Strings.t("Game Review"), 14.5f, UiKit.TEXT);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        titleRow.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleRow.addView(text("›", 16, UiKit.MUTED));
+        LinearLayout.LayoutParams tp = matchWrap();
+        tp.topMargin = dp(12);
+        card.addView(titleRow, tp);
+
+        TextView sub = text(Strings.t("5 sources · Unlimited"), 11.5f, on ? accent : UiKit.MUTED);
+        sub.setSingleLine(true);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        sub.setPadding(0, dp(2), 0, 0);
+        card.addView(sub);
+
+        card.setOnClickListener(v -> open(feature.page));
+        return card;
+    }
+
+    private View buildPuzzlesHero(Features.Feature feature) {
+        boolean on = Features.isEnabled(feature.id);
+        LinearLayout card = card();
+        card.setPadding(dp(16), dp(15), dp(16), dp(15));
+        card.setMinimumHeight(dp(126));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout logoWrap = new LinearLayout(this);
+        addMiniLogo(logoWrap, "morphe_logo_lichess", 0);
+        if (logoWrap.getChildCount() == 0) {
+            View fallback = UiKit.glyph(this, feature.icon, accent);
+            if (fallback != null) logoWrap.addView(fallback, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        }
+        top.addView(logoWrap, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        top.addView(new UiKit.PillSwitch(this, on, true, accent, c -> onFeatureToggled(feature.id, c)));
+        card.addView(top, matchWrap());
+
+        View spacer = new View(this);
+        card.addView(spacer, new LinearLayout.LayoutParams(0, 0, 1f));
+
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView name = text(Strings.t("Lichess Puzzles"), 14.5f, UiKit.TEXT);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        titleRow.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleRow.addView(text("›", 16, UiKit.MUTED));
+        LinearLayout.LayoutParams tp = matchWrap();
+        tp.topMargin = dp(12);
+        card.addView(titleRow, tp);
+
+        TextView sub = text("ELO " + LichessPuzzles.ratingText() + " · " + Strings.t("Offline"), 11.5f, UiKit.MUTED);
+        sub.setSingleLine(true);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        sub.setPadding(0, dp(2), 0, 0);
+        card.addView(sub);
+
+        card.setOnClickListener(v -> open(feature.page));
+        return card;
+    }
+
+    private View buildBoardTile(Features.Feature feature) {
+        boolean on = Features.isEnabled(feature.id);
+        View swatch = mini2x2Board(BoardColors.dark(), BoardColors.light());
+        return buildCompactBentoTile(feature, swatch, Strings.t("Board"), Strings.t("Custom") + " ›", on);
+    }
+
+    private View buildAccentTile(Features.Feature feature) {
+        boolean on = Features.isEnabled(feature.id);
+        int chosen = Accent.color();
+        View circle = new View(this);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(chosen | 0xFF000000);
+        g.setStroke(Math.max(1, dp(1)), 0x33FFFFFF);
+        circle.setBackground(g);
+        circle.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
+        String hex = String.format(Locale.ROOT, "#%06X", chosen & 0xFFFFFF);
+        return buildCompactBentoTile(feature, circle, Strings.t("Accent"), hex, on);
+    }
+
+    private View buildStockfishTile(Features.Feature feature) {
+        boolean on = Features.isEnabled(feature.id);
+        View glyph = UiKit.glyph(this, feature.icon, on ? accent : UiKit.MUTED);
+        if (glyph == null) glyph = UiKit.sparkleIcon(this, 20, on ? accent : UiKit.MUTED);
+        else glyph.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
+        return buildCompactBentoTile(feature, glyph, "Stockfish", Strings.t("Arrows · Eval"), on);
+    }
+
+    private View buildCompactBentoTile(Features.Feature feature, View iconView, String label, String subText, boolean on) {
+        LinearLayout card = card();
+        card.setPadding(dp(13), dp(13), dp(13), dp(13));
+        card.setMinimumHeight(dp(98));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout iconHolder = new LinearLayout(this);
+        iconHolder.setGravity(Gravity.CENTER_VERTICAL);
+        iconHolder.addView(iconView);
+        top.addView(iconHolder, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        top.addView(new UiKit.PillSwitch(this, on, true, accent, c -> onFeatureToggled(feature.id, c)));
+        card.addView(top, matchWrap());
+
+        View spacer = new View(this);
+        card.addView(spacer, new LinearLayout.LayoutParams(0, 0, 1f));
+
+        TextView title = text(label, 12.5f, UiKit.TEXT);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setPadding(0, dp(8), 0, 0);
+        card.addView(title);
+
+        TextView sub = text(subText, 10.5f, UiKit.MUTED);
+        sub.setSingleLine(true);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        sub.setPadding(0, dp(1), 0, 0);
+        card.addView(sub);
+
+        card.setOnClickListener(v -> open(feature.page));
+        return card;
+    }
+
+    private View buildAccordionGroup(String groupKey, List<Features.Feature> items) {
+        boolean open = openGroups.contains(groupKey);
+        int enabledCount = 0;
+        for (Features.Feature f : items) if (Features.isEnabled(f.id)) enabledCount++;
+
+        LinearLayout group = card();
+
+        LinearLayout headerRow = new LinearLayout(this);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+        headerRow.setPadding(dp(16), dp(15), dp(15), dp(15));
+        headerRow.setBackground(UiKit.ripple(this));
+
+        TextView label = text(Strings.t(groupKey), 13.5f, UiKit.TEXT);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        headerRow.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (!items.isEmpty()) {
+            TextView count = text(enabledCount + "/" + items.size(), 11, UiKit.MUTED);
+            count.setTypeface(Typeface.MONOSPACE);
+            count.setPadding(dp(7), dp(2), dp(7), dp(2));
+            count.setBackground(UiKit.rounded(this, UiKit.ELEVATED, 6, 0));
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cp.setMarginEnd(dp(8));
+            headerRow.addView(count, cp);
+        }
+
+        View chev = UiKit.glyph(this, open ? "glyph_arrow_chevron_top" : "glyph_arrow_chevron_bottom", UiKit.MUTED);
+        if (chev != null) headerRow.addView(chev, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        else headerRow.addView(text(open ? "▴" : "▾", 14, UiKit.MUTED));
+
+        headerRow.setOnClickListener(v -> {
+            if (openGroups.contains(groupKey)) openGroups.remove(groupKey);
+            else openGroups.add(groupKey);
+            render();
+        });
+        group.addView(headerRow, matchWrap());
+
+        if (open) {
+            for (Features.Feature feature : items) {
+                group.addView(divider(0));
+                group.addView(featureRow(feature));
+            }
+            if (GRP_SUPPORT.equals(groupKey)) {
+                group.addView(divider(0));
+                group.addView(supportActionRow(UiKit.starIcon(this, 18, accent),
+                    "Give a star", "Showshin/Showshin-Patches", () -> browse(UiKit.REPO_URL)));
+                group.addView(divider(0));
+                group.addView(supportActionRow(UiKit.glyph(this, "glyph_circle_block_megaphone", accent),
+                    "Report a bug", "Send a bug report via GitHub Issues.", () -> open(Features.PAGE_REPORT_BUG)));
+                group.addView(divider(0));
+                group.addView(supportActionRow(UiKit.sparkleIcon(this, 18, accent),
+                    "Request a feature", "Suggest a new feature via GitHub Issues.", () -> open(Features.PAGE_REQUEST_FEATURE)));
+            }
+        }
+        return group;
+    }
+
+    private View supportActionRow(View iconView, String title, String summary, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(14), dp(15), dp(14));
+        row.setMinimumHeight(dp(60));
+        row.setBackground(UiKit.ripple(this));
+
+        if (iconView != null) {
+            row.addView(iconView, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        }
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = text(Strings.t(title), 14, accent);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        texts.addView(t);
+        if (summary != null) {
+            TextView s = text(Strings.t(summary), 11.5f, UiKit.MUTED);
+            s.setPadding(0, dp(2), 0, 0);
+            texts.addView(s);
+        }
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tp.setMarginStart(iconView != null ? dp(12) : 0);
+        row.addView(texts, tp);
+        row.addView(text("›", 18, UiKit.MUTED));
+        row.setOnClickListener(v -> action.run());
+        return row;
+    }
+
+    private void addMiniLogo(LinearLayout parent, String resName, int startMarginDp) {
+        ImageView iv = UiKit.glyph(this, resName, 0);
+        if (iv == null) return;
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(22), dp(22));
+        if (startMarginDp != 0 && parent.getChildCount() > 0) lp.setMarginStart(dp(startMarginDp));
+        parent.addView(iv, lp);
+    }
+
+    private View mini2x2Board(int dark, int light) {
+        View v = new View(this) {
+            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Path clip = new Path();
+            private final RectF r = new RectF();
+
+            @Override
+            protected void onDraw(Canvas c) {
+                float w = getWidth(), h = getHeight();
+                r.set(0, 0, w, h);
+                clip.reset();
+                clip.addRoundRect(r, dp(5), dp(5), Path.Direction.CW);
+                c.save();
+                c.clipPath(clip);
+                p.setColor(light | 0xFF000000);
+                c.drawRect(0, 0, w / 2f, h / 2f, p);
+                c.drawRect(w / 2f, h / 2f, w, h, p);
+                p.setColor(dark | 0xFF000000);
+                c.drawRect(w / 2f, 0, w, h / 2f, p);
+                c.drawRect(0, h / 2f, w / 2f, h, p);
+                c.restore();
+            }
+        };
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
+        return v;
     }
 
     private void pickLanguage() {
+        Activity owner = activity();
+        if (owner == null) return;
         String current = Strings.language();
-        int selected = 0;
+        String[] labels = Strings.labels();
+
+        LinearLayout grid = new LinearLayout(owner);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        final AlertDialog[] holder = new AlertDialog[1];
+        LinearLayout row = null;
         for (int i = 0; i < Strings.CODES.length; i++) {
-            if (Strings.CODES[i].equals(current)) selected = i;
-        }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle(Strings.t("Language"))
-            .setSingleChoiceItems(Strings.labels(), selected, (dialog, which) -> {
-                Strings.setLanguage(Strings.CODES[which]);
-                dialog.dismiss();
+            if (i % 2 == 0) {
+                row = new LinearLayout(owner);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rp = matchWrap();
+                if (i > 0) rp.topMargin = dp(8);
+                grid.addView(row, rp);
+            }
+            int idx = i;
+            boolean selected = Strings.CODES[i].equals(current);
+            TextView chip = text(labels[i], 13, selected ? accent : UiKit.TEXT);
+            chip.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            chip.setSingleLine(true);
+            chip.setEllipsize(TextUtils.TruncateAt.END);
+            chip.setPadding(dp(12), dp(10), dp(12), dp(10));
+            chip.setBackground(UiKit.ripple(owner,
+                selected ? UiKit.alpha(accent, 0x26) : UiKit.ELEVATED, 10,
+                selected ? (accent | 0xFF000000) : UiKit.LINE));
+            chip.setOnClickListener(v -> {
+                Strings.setLanguage(Strings.CODES[idx]);
+                if (holder[0] != null) holder[0].dismiss();
                 render();
-            })
-            .setNegativeButton(Strings.t("Cancel"), null)
-            .show();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i % 2 == 1) lp.setMarginStart(dp(8));
+            row.addView(chip, lp);
+        }
+        if (Strings.CODES.length % 2 == 1 && row != null) {
+            row.addView(new View(owner), new LinearLayout.LayoutParams(0, 0, 1f));
+        }
+
+        ScrollView scroll = new ScrollView(owner);
+        scroll.addView(grid);
+        holder[0] = UiKit.showDialog(owner, Strings.t("Language"), null, scroll,
+            null, null, Strings.t("Cancel"), null, accent);
     }
+
+    // ==================== WELCOME ONBOARDING (ONCE PER VERSION + GIVE A STAR) ====================
+
+    private List<String> welcomeSteps() {
+        List<String> steps = new ArrayList<>();
+        steps.add(WELCOME_THANKS);
+        if (Features.gameReviewPatched()) steps.add(WELCOME_REVIEWS);
+        if (Features.lichessPuzzlesPatched()) steps.add(WELCOME_PUZZLES);
+        return steps;
+    }
+
+    private void renderWelcome() {
+        List<String> steps = welcomeSteps();
+        welcomeStep = Math.max(0, Math.min(welcomeStep, steps.size() - 1));
+        String step = steps.get(welcomeStep);
+
+        // Top progress pills + version tag
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(18), dp(8), dp(18), dp(6));
+        top.addView(stepPills(steps.size(), welcomeStep),
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView ver = text("v" + patchVersion(), 12, UiKit.MUTED);
+        ver.setTypeface(Typeface.MONOSPACE);
+        top.addView(ver);
+        list.addView(top, matchWrap());
+
+        if (WELCOME_THANKS.equals(step)) {
+            // Compact Signature Hero
+            LinearLayout hero = new LinearLayout(this);
+            hero.setOrientation(LinearLayout.HORIZONTAL);
+            hero.setGravity(Gravity.CENTER_VERTICAL);
+            hero.setPadding(dp(18), dp(10), dp(18), dp(14));
+
+            LinearLayout emblem = new LinearLayout(this);
+            emblem.setGravity(Gravity.CENTER);
+            emblem.setBackground(UiKit.rounded(this, UiKit.SURFACE, 14, UiKit.LINE));
+            emblem.addView(UiKit.sparkleIcon(this, 24, accent));
+            hero.addView(emblem, new LinearLayout.LayoutParams(dp(46), dp(46)));
+
+            LinearLayout titles = new LinearLayout(this);
+            titles.setOrientation(LinearLayout.VERTICAL);
+            TextView brand = text(TITLE, 20, UiKit.TEXT);
+            brand.setTypeface(Typeface.DEFAULT_BOLD);
+            titles.addView(brand);
+            TextView meta = text(Strings.t("Best Chess Patch right now") + " · Chess.com " + appVersion(), 12, UiKit.MUTED);
+            meta.setPadding(0, dp(2), 0, 0);
+            titles.addView(meta);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            tp.setMarginStart(dp(12));
+            hero.addView(titles, tp);
+            list.addView(hero, matchWrap());
+
+            // 6-card 2x3 Feature Digest Grid
+            list.addView(bentoRow(Arrays.asList(
+                welcomeFeatureCard(welcomeReviewLogos(), "Unlimited Game Review", "Stockfish 19 · PC · Lichess · Chessigma"),
+                welcomeFeatureCard(welcomeSingleLogo("morphe_logo_lichess", "glyph_game_type_puzzle"),
+                    "Lichess Puzzles", "Offline packs · Local rating")
+            ), 9), cardParams(0));
+
+            list.addView(bentoRow(Arrays.asList(
+                welcomeFeatureCard(welcomeGlyph("glyph_device_chip"), "Stockfish analysis", "Best arrows · Eval bar · ! / !!"),
+                welcomeFeatureCard(welcomeGlyph("glyph_device_computer_versus"), "Full Bots & Coach", "All bots offline · Unlimited Coach")
+            ), 9), cardParams(9));
+
+            list.addView(bentoRow(Arrays.asList(
+                welcomeFeatureCard(welcomeGlyph("glyph_board_simple_brush"), "Themes, Board & Tools", "All themes · Board · Custom Home"),
+                welcomeFeatureCard(welcomeGlyph("glyph_circle_block_megaphone"), "Speed, No Ads & Privacy", "Prefer IPv4 · Ad-free · FLAG_SECURE")
+            ), 9), cardParams(9));
+
+            // Language row
+            LinearLayout langCard = card();
+            langCard.addView(compactLanguageRow());
+            list.addView(langCard, cardParams(12));
+
+            // Non-intrusive Give a star card (opens GitHub repo directly)
+            list.addView(buildGiveAStarCard(), cardParams(10));
+        } else if (WELCOME_REVIEWS.equals(step)) {
+            if (GameReview.lichessMethod() == null) GameReview.setLichessMethod(GameReview.LICHESS_SERVERS);
+            list.addView(headline("Game reviews"));
+            boolean localReview = Features.stockfishPatched();
+            boolean computerReview = GameReview.computerReview();
+            list.addView(lead(localReview || computerReview
+                ? "Choose Chess.com, offline Stockfish 19 on your phone, Stockfish on your PC, Lichess, or Chessigma for any finished game."
+                : "Choose Chess.com, Lichess, or Chessigma for any finished game."));
+            if (localReview) reviewDepthChoice();
+            lichessMethodChoice();
+            list.addView(caption("You can change these any time in More → Showshin's Patches → Game Review."));
+        } else {
+            list.addView(headline("Lichess puzzles"));
+            list.addView(lead("Puzzles from Lichess play offline in Chess.com's own puzzle screen with a local rating. Download a pack now or skip for later."));
+            list.addView(header("Offline puzzles"));
+            list.addView(offlinePuzzles(), cardParams());
+            list.addView(caption("You can download more or delete them any time in More → Showshin's Patches → Lichess Puzzles."));
+        }
+
+        boolean last = welcomeStep == steps.size() - 1;
+        welcomeButton.setText(Strings.t(last ? "Done" : "Next"));
+        welcomeButton.setOnClickListener(view -> {
+            if (last) close();
+            else {
+                welcomeStep++;
+                render();
+            }
+        });
+    }
+
+    private View welcomeReviewLogos() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        addMiniLogo(row, "morphe_logo_chesscom", 0);
+        addMiniLogo(row, "morphe_logo_lichess", -4);
+        addMiniLogo(row, "morphe_logo_chessigma", -4);
+        if (row.getChildCount() == 0) row.addView(welcomeGlyph("glyph_board_analysis"));
+        return row;
+    }
+
+    private View welcomeSingleLogo(String logoRes, String fallbackGlyph) {
+        ImageView iv = UiKit.glyph(this, logoRes, 0);
+        if (iv != null) {
+            iv.setLayoutParams(new LinearLayout.LayoutParams(dp(22), dp(22)));
+            return iv;
+        }
+        return welcomeGlyph(fallbackGlyph);
+    }
+
+    private View welcomeGlyph(String glyphName) {
+        View g = UiKit.glyph(this, glyphName, accent);
+        if (g != null) {
+            g.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
+            return g;
+        }
+        return UiKit.sparkleIcon(this, 20, accent);
+    }
+
+    private View welcomeFeatureCard(View iconView, String titleText, String detailText) {
+        LinearLayout box = card();
+        box.setPadding(dp(12), dp(12), dp(12), dp(12));
+        box.addView(iconView);
+        TextView t = text(Strings.t(titleText), 13, UiKit.TEXT);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(0, dp(8), 0, 0);
+        t.setMaxLines(2);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        box.addView(t);
+        TextView d = text(Strings.t(detailText), 11, UiKit.MUTED);
+        d.setPadding(0, dp(2), 0, 0);
+        d.setMaxLines(2);
+        d.setEllipsize(TextUtils.TruncateAt.END);
+        box.addView(d);
+        return box;
+    }
+
+    private View compactLanguageRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(12), dp(14), dp(12));
+        row.setBackground(UiKit.ripple(this));
+        TextView label = text(Strings.t("Language"), 13.5f, UiKit.TEXT);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView value = text(Strings.currentLabel() + " ›", 13, accent);
+        value.setTypeface(Typeface.DEFAULT_BOLD);
+        row.addView(value);
+        row.setOnClickListener(v -> pickLanguage());
+        return row;
+    }
+
+    private View buildGiveAStarCard() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(dp(13), dp(12), dp(13), dp(12));
+        box.setBackground(UiKit.ripple(this, UiKit.alpha(accent, 0x26), 14, accent | 0xFF000000));
+
+        LinearLayout badge = new LinearLayout(this);
+        badge.setGravity(Gravity.CENTER);
+        badge.setBackground(UiKit.rounded(this, UiKit.SURFACE, 11, 0));
+        badge.addView(UiKit.starIcon(this, 20, accent));
+        box.addView(badge, new LinearLayout.LayoutParams(dp(38), dp(38)));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = text(Strings.t("Give a star"), 14, UiKit.TEXT);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        texts.addView(t);
+        TextView s = text("Showshin/Showshin-Patches", 11.5f, UiKit.MUTED);
+        s.setSingleLine(true);
+        s.setEllipsize(TextUtils.TruncateAt.END);
+        s.setPadding(0, dp(1), 0, 0);
+        texts.addView(s);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tp.setMarginStart(dp(11));
+        tp.setMarginEnd(dp(8));
+        box.addView(texts, tp);
+
+        TextView pill = text("GitHub", 12, UiKit.contrast(accent));
+        pill.setTypeface(Typeface.DEFAULT_BOLD);
+        pill.setPadding(dp(11), dp(6), dp(11), dp(6));
+        pill.setBackground(UiKit.rounded(this, accent | 0xFF000000, 9, 0));
+        box.addView(pill);
+
+        box.setOnClickListener(v -> browse(UiKit.REPO_URL));
+        return box;
+    }
+
+    private View stepPills(int count, int current) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        for (int i = 0; i < count; i++) {
+            View pill = new View(this);
+            boolean active = i == current;
+            pill.setBackground(UiKit.rounded(this, active ? (accent | 0xFF000000) : UiKit.LINE, 99, 0));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(active ? 28 : 8), dp(6));
+            if (i > 0) p.setMarginStart(dp(5));
+            row.addView(pill, p);
+        }
+        return row;
+    }
+
+    // ==================== SUBPAGES ====================
 
     private void renderHome() {
         list.addView(header("Tiles"));
@@ -506,7 +1117,6 @@ public final class SettingsScreen extends ContextWrapper {
         restartNeeded();
     }
 
-    /** Shown tabs follow the order of the full list. */
     private void saveTabs(List<String> order, List<String> shown) {
         List<String> ordered = new ArrayList<>();
         for (String name : order) if (shown.contains(name)) ordered.add(name);
@@ -518,15 +1128,15 @@ public final class SettingsScreen extends ContextWrapper {
         LinearLayout preview = card();
         preview.setPadding(dp(12), dp(12), dp(12), dp(12));
         preview.addView(boardPreview(dark, light), new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(84)));
-        list.addView(preview, cardParams(16));
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(88)));
+        list.addView(preview, cardParams(8));
 
         list.addView(header("chess.com colors"));
         List<View> presets = new ArrayList<>();
         for (String[] preset : BoardColors.PRESETS) {
             int presetDark = Color.parseColor(preset[1]), presetLight = Color.parseColor(preset[2]);
             boolean selected = presetDark == dark && presetLight == light;
-            presets.add(choice(miniBoard(presetDark, presetLight, selected), 56, preset[0], selected, () -> {
+            presets.add(choice(miniBoard(presetDark, presetLight, selected), 54, preset[0], selected, () -> {
                 BoardColors.set(presetDark, presetLight);
                 render();
             }));
@@ -537,7 +1147,7 @@ public final class SettingsScreen extends ContextWrapper {
         LinearLayout custom = card();
         list.addView(custom, cardParams());
         custom.addView(colorRow("Light squares", light, color -> BoardColors.set(BoardColors.dark(), color)));
-        custom.addView(divider(56));
+        custom.addView(divider(52));
         custom.addView(colorRow("Dark squares", dark, color -> BoardColors.set(color, BoardColors.light())));
         list.addView(caption("Every board uses these colours while Board colors is on."));
     }
@@ -547,7 +1157,7 @@ public final class SettingsScreen extends ContextWrapper {
         preview.setPadding(dp(12), dp(12), dp(12), dp(12));
         preview.addView(new ArcadePreview(this), new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(156)));
-        list.addView(preview, cardParams(16));
+        list.addView(preview, cardParams(8));
         list.addView(caption("The effects are chess.com's own Arcade images from its website."));
     }
 
@@ -556,7 +1166,7 @@ public final class SettingsScreen extends ContextWrapper {
         LinearLayout preview = card();
         preview.setPadding(dp(16), dp(16), dp(16), dp(16));
         preview.addView(accentPreview(chosen));
-        list.addView(preview, cardParams(16));
+        list.addView(preview, cardParams(8));
 
         list.addView(header("Colors"));
         List<View> presets = new ArrayList<>();
@@ -572,8 +1182,10 @@ public final class SettingsScreen extends ContextWrapper {
         list.addView(custom, cardParams());
         custom.addView(colorRow("Accent color", chosen, this::setAccent));
 
-        String note = "chess.com's green becomes this colour. Restart the app to apply it.";
-        if (!Features.isEnabled(Features.ACCENT)) note = "Accent color is switched off on the main page. " + note;
+        String note = Strings.t("chess.com's green becomes this colour. Restart the app to apply it.");
+        if (!Features.isEnabled(Features.ACCENT)) {
+            note = Strings.t("Accent color is switched off on the main page.") + " " + note;
+        }
         list.addView(caption(note));
     }
 
@@ -606,16 +1218,14 @@ public final class SettingsScreen extends ContextWrapper {
 
     private void renderGameReview() {
         lichessMethodChoice();
-        // Local Stockfish needs the engine, which comes with the Stockfish analysis patch. Great and
-        // Brilliant marks have a patch and a page of their own.
         boolean stockfish = Features.stockfishPatched();
         if (stockfish) reviewDepthChoice();
         if (stockfish) {
             list.addView(header("Local Stockfish engines"));
             list.addView(segments(new String[]{"Auto", "1", "2", "3", "4"}, GameReview.reviewEnginesSetting(),
                 GameReview::setReviewEngines), cardParams());
-            list.addView(caption("More engines finish sooner but use more memory. Auto runs "
-                + GameReview.reviewEngines(this) + " here."));
+            list.addView(caption(Strings.t("More engines finish sooner but use more memory.") + " "
+                + Strings.t("Auto runs") + " " + GameReview.reviewEngines(this) + "."));
         }
 
         list.addView(header("Saved reviews"));
@@ -632,7 +1242,6 @@ public final class SettingsScreen extends ContextWrapper {
         list.addView(caption("Reviews are saved on this phone and open straight away next time."));
     }
 
-    /** Great and Brilliant marks: the switch that asks for Great, and the brilliant moves reviews found. */
     private void renderGreatMoves() {
         boolean stockfish = Features.stockfishPatched();
         boolean computer = GameReview.computerReview();
@@ -640,16 +1249,16 @@ public final class SettingsScreen extends ContextWrapper {
 
         list.addView(header("Marks"));
         if (stockfish || computer) {
-            list.addView(switchRow("Great moves", "chess.com's \"!\" for the only good move.",
+            LinearLayout box = card();
+            box.addView(switchRow("Great moves", "chess.com's \"!\" for the only good move.",
                 GameReview.greatMoves(), GameReview::setGreatMoves));
+            list.addView(box, cardParams());
             list.addView(caption("Brilliant is marked either way; Great needs a second line."));
         } else {
             list.addView(caption("Needs Local Stockfish or Stockfish on your computer."));
         }
 
         if (marks) {
-            // What chess.com sells as Insights is counted on its own servers; these are the brilliant
-            // moves the reviews on this phone actually found.
             GameReview.Brilliants brilliants = GameReview.savedBrilliants();
             list.addView(header("Brilliant moves"));
             if (brilliants.games > 0) {
@@ -661,18 +1270,16 @@ public final class SettingsScreen extends ContextWrapper {
                 int shown = Math.min(brilliants.moves.size(), 20);
                 for (int i = 0; i < shown; i++) {
                     GameReview.Brilliants.Move move = brilliants.moves.get(i);
-                    if (move.url != null) {
-                        found.addView(actionRow(move.label, move.game, () -> browse(move.url)));
-                    } else {
-                        found.addView(infoRow(move.label, move.game));
-                    }
+                    found.addView(divider(16));
+                    if (move.url != null) found.addView(actionRow(move.label, move.game, () -> browse(move.url)));
+                    else found.addView(infoRow(move.label, move.game));
                 }
                 if (brilliants.moves.size() > shown) {
                     found.addView(caption("And " + (brilliants.moves.size() - shown) + " more."));
                 }
             }
             LinearLayout report = card();
-            list.addView(report, cardParams());
+            list.addView(report, cardParams(8));
             report.addView(actionRow("Report a wrong mark",
                 "Opens a GitHub issue with the game and the move.",
                 () -> browse(REPORT_BRILLIANT)));
@@ -682,10 +1289,6 @@ public final class SettingsScreen extends ContextWrapper {
         }
     }
 
-    /**
-     * Discord Rich Presence: the account, the switch, and the status the session asks for. The
-     * browser does the login; nothing here ever sees a password.
-     */
     private void renderDiscord() {
         if (!DiscordAuth.configured(this)) {
             list.addView(header("Discord"));
@@ -739,14 +1342,9 @@ public final class SettingsScreen extends ContextWrapper {
             DiscordPresence.refresh();
         }), cardParams());
         list.addView(caption("While connected, Discord keeps this status on every device you use. "
-            + "Invisible is not offered: it would hide the activity too. The link can be removed in "
-            + "Discord under Settings - Authorized Apps."));
+            + "Invisible is not offered: it would hide the activity too."));
     }
 
-    /**
-     * App logs: the switch that keeps them, a way to open the screen and a way to clear what is
-     * kept. Android gives the app only its own entries, so nothing else on the phone is read.
-     */
     private void renderLogs() {
         list.addView(header("What is kept"));
         LinearLayout keep = card();
@@ -772,54 +1370,38 @@ public final class SettingsScreen extends ContextWrapper {
             render();
         }));
 
-        list.addView(caption("Logs stay on this phone and are sent nowhere unless you copy or share "
-            + "them. Android hides the logs of other apps, so the system's own messages are not here."));
+        list.addView(caption("Logs stay on this phone and are sent nowhere unless you copy or share them."));
     }
 
-    /** In-app bug report / feature request form that opens a pre-filled GitHub Issue safely. */
     private void renderFeedback(boolean isBug) {
         list.addView(header(isBug ? "Bug details" : "Feature details"));
         LinearLayout form = card();
-        form.setPadding(dp(16), dp(14), dp(16), dp(14));
+        form.setPadding(dp(14), dp(14), dp(14), dp(14));
         list.addView(form, cardParams());
 
-        EditText titleInput = formInput(
-            Strings.t(isBug ? "Short bug summary" : "Short feature title"), 1);
-        form.addView(titleInput, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        EditText titleInput = formInput(Strings.t(isBug ? "Short bug summary" : "Short feature title"), 1);
+        form.addView(titleInput, matchWrap());
 
         EditText bodyInput = formInput(
-            Strings.t(isBug
-                ? "What happened and how to reproduce it?"
-                : "Describe the feature and why it helps."),
-            5);
-        LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bodyParams.topMargin = dp(12);
+            Strings.t(isBug ? "What happened and how to reproduce it?" : "Describe the feature and why it helps."), 5);
+        LinearLayout.LayoutParams bodyParams = matchWrap();
+        bodyParams.topMargin = dp(10);
         form.addView(bodyInput, bodyParams);
 
         final boolean[] includeDevice = {isBug};
         if (isBug) {
             LinearLayout metaCard = card();
-            list.addView(metaCard, cardParams());
+            list.addView(metaCard, cardParams(10));
             metaCard.addView(switchRow(
-                "Include device & patch info",
-                "App version, Android version, device model and enabled patches.",
+                "Include device, patch info & logs",
+                "App version, Android, device, enabled patches and recent logs.",
                 true,
                 checked -> includeDevice[0] = checked));
         }
 
-        TextView submit = text(Strings.t("Submit via GitHub"), 16, contrast(accent));
-        submit.setTypeface(Typeface.DEFAULT_BOLD);
-        submit.setGravity(Gravity.CENTER);
-        submit.setPadding(dp(20), dp(14), dp(20), dp(14));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(accent | 0xFF000000);
-        bg.setCornerRadius(dp(12));
-        submit.setBackground(bg);
-        LinearLayout.LayoutParams submitParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        submitParams.setMargins(dp(16), dp(16), dp(16), dp(8));
+        TextView submit = UiKit.cta(this, Strings.t("Submit via GitHub"), accent);
+        LinearLayout.LayoutParams submitParams = matchWrap();
+        submitParams.setMargins(dp(14), dp(16), dp(14), dp(8));
         submit.setOnClickListener(view -> submitFeedback(
             isBug,
             titleInput.getText().toString().trim(),
@@ -833,20 +1415,16 @@ public final class SettingsScreen extends ContextWrapper {
     private EditText formInput(String hint, int minLines) {
         EditText input = new EditText(this);
         input.setHint(hint);
-        input.setHintTextColor(TEXT_SECONDARY);
-        input.setTextColor(TEXT);
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        input.setHintTextColor(UiKit.MUTED);
+        input.setTextColor(UiKit.TEXT);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         input.setSingleLine(minLines <= 1);
         if (minLines > 1) {
             input.setMinLines(minLines);
             input.setGravity(Gravity.TOP | Gravity.START);
         }
         input.setPadding(dp(12), dp(10), dp(12), dp(10));
-        GradientDrawable box = new GradientDrawable();
-        box.setColor(0xFF262421);
-        box.setCornerRadius(dp(10));
-        box.setStroke(Math.max(1, dp(1)), lineColor);
-        input.setBackground(box);
+        input.setBackground(UiKit.rounded(this, UiKit.ELEVATED, 10, UiKit.LINE));
         return input;
     }
 
@@ -869,13 +1447,29 @@ public final class SettingsScreen extends ContextWrapper {
                 .append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n");
             body.append("- **Enabled patches:** ").append(enabledPatchSummary());
         }
-        String fullBody = body.toString();
-        String urlBody = fullBody;
+        String fullLogs = (isBug && includeDevice) ? AppLog.recent(8000) : "";
+        String urlLogs = (isBug && includeDevice) ? AppLog.recent(1400) : "";
+        StringBuilder fullBuilder = new StringBuilder(body);
+        if (!fullLogs.isEmpty()) {
+            fullBuilder.append("\n\n<details>\n<summary>Recent app logs</summary>\n\n```\n")
+                .append(fullLogs)
+                .append("\n```\n</details>");
+        }
+        StringBuilder urlBuilder = new StringBuilder(body);
+        if (!urlLogs.isEmpty()) {
+            urlBuilder.append("\n\n<details>\n<summary>Recent app logs</summary>\n\n```\n")
+                .append(urlLogs)
+                .append("\n```\n</details>");
+        }
+        String fullBody = fullBuilder.toString();
+        String urlBody = urlBuilder.toString();
         boolean copied = false;
-        if (urlBody.length() > 1800) {
+        if (urlBody.length() > 2800 || fullLogs.length() > urlLogs.length()) {
             copyText(fullBody);
             copied = true;
-            urlBody = urlBody.substring(0, 1800) + "\n...(full report copied to clipboard)";
+            if (urlBody.length() > 2800) {
+                urlBody = urlBody.substring(0, 2800) + "\n...(full report & logs copied to clipboard)";
+            }
         }
         try {
             String url = ISSUES_URL
@@ -901,16 +1495,7 @@ public final class SettingsScreen extends ContextWrapper {
     }
 
     private String patchVersion() {
-        try {
-            int id = Utils.resourceId("morphe_patches_version", "string");
-            if (id != 0) {
-                String v = getString(id);
-                if (v != null && !v.trim().isEmpty()) return v.trim();
-            }
-        } catch (Throwable ignored) {
-            // Fall through when string resource is absent.
-        }
-        return "dev";
+        return UiKit.patchVersion(this);
     }
 
     private String enabledPatchSummary() {
@@ -952,7 +1537,6 @@ public final class SettingsScreen extends ContextWrapper {
             : "Lichess analyses for your account; 40 a day. Log in once."));
     }
 
-    /** How hard Local Stockfish looks: each depth is a budget Lichess's own servers use. */
     private void reviewDepthChoice() {
         list.addView(header("Local Stockfish depth"));
         int depth = GameReview.reviewDepthIndex();
@@ -960,38 +1544,83 @@ public final class SettingsScreen extends ContextWrapper {
         String[] meaning = {
             "The quickest: 100,000 positions a move.",
             "300,000 positions a move, as Lichess's own automatic analysis.",
-            "1,000,000 positions a move, what Lichess spends when you ask it to analyse, so the numbers "
-                + "match Analyze with Lichess. About three times as long as Standard.",
+            "1,000,000 positions a move, what Lichess spends when you ask it to analyse. About three times as long as Standard.",
             "5,000,000 positions a move, the most. About five times as long as Deep.",
         };
-        list.addView(caption(meaning[depth] + " Works offline on this phone."));
+        list.addView(caption(Strings.t(meaning[depth]) + " " + Strings.t("Works offline on this phone.")));
     }
 
-    /**
-     * Stockfish on the computer: sf-bridge's address and token, its own depth and thread count, a
-     * connection test and a benchmark.
-     */
     private void renderComputerReview() {
-        list.addView(header("Connection"));
         boolean busy = computerWorker != null;
         String host = BridgeSettings.host();
         String token = BridgeSettings.token();
-        LinearLayout rows = card();
-        list.addView(rows, cardParams());
-        rows.addView(actionRow("Computer address",
-            host.isEmpty() ? "Not set" : BridgeSettings.address(), busy ? null : this::askComputerAddress));
-        rows.addView(divider(16));
-        rows.addView(actionRow("Token",
-            token.isEmpty() ? "Not set" : "…" + token.substring(Math.max(0, token.length() - 4)),
+        boolean configured = !host.isEmpty() && !token.isEmpty();
+
+        LinearLayout conn = card();
+        conn.setPadding(dp(14), dp(14), dp(14), dp(14));
+
+        // Status header (shows live ping result inline instead of a popup)
+        LinearLayout statusRow = new LinearLayout(this);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        View dot = new View(this);
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        int dotColor = Boolean.FALSE.equals(lastPingOk) ? UiKit.DANGER
+            : (configured || Boolean.TRUE.equals(lastPingOk)) ? (accent | 0xFF000000) : UiKit.MUTED;
+        d.setColor(dotColor);
+        dot.setBackground(d);
+        statusRow.addView(dot, new LinearLayout.LayoutParams(dp(8), dp(8)));
+        String statusText = lastPingMessage != null ? lastPingMessage
+            : Strings.t(configured ? "sf-bridge configured" : "Not configured");
+        TextView st = text(statusText, 13, Boolean.FALSE.equals(lastPingOk) ? UiKit.DANGER : UiKit.TEXT);
+        st.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        stp.setMarginStart(dp(8));
+        statusRow.addView(st, stp);
+        conn.addView(statusRow, matchWrap());
+
+        // Address + Token elevated box
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        fields.setBackground(UiKit.rounded(this, UiKit.ELEVATED, 12, UiKit.LINE));
+        fields.setClipToOutline(true);
+        fields.addView(kvRow("Computer address", host.isEmpty() ? Strings.t("Not set") : BridgeSettings.address(),
+            busy ? null : this::askComputerAddress));
+        fields.addView(divider(12));
+        fields.addView(kvRow("Token", token.isEmpty() ? Strings.t("Not set") : "••••" + token.substring(Math.max(0, token.length() - 4)),
             busy ? null : this::askComputerToken));
-        rows.addView(divider(16));
-        rows.addView(actionRow("Test the connection",
-            busy && !benchmarkingComputer ? "Checking Stockfish…" : "Checks that Stockfish is ready.",
-            busy ? null : this::testComputerBridge));
-        rows.addView(divider(16));
-        rows.addView(actionRow("Benchmark your computer",
-            busy && benchmarkingComputer ? "Benchmarking Stockfish…" : "Times the four depths on the computer.",
-            busy ? null : this::benchmarkComputer));
+        LinearLayout.LayoutParams fp = matchWrap();
+        fp.topMargin = dp(12);
+        conn.addView(fields, fp);
+
+        // 2-up Test + Benchmark buttons
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        TextView testBtn = UiKit.secondaryButton(this, Strings.t(busy && !benchmarkingComputer ? "Checking…" : "Test the connection"));
+        testBtn.setSingleLine(true);
+        testBtn.setEllipsize(TextUtils.TruncateAt.END);
+        if (!busy) testBtn.setOnClickListener(v -> testComputerBridge());
+        else testBtn.setAlpha(0.55f);
+        LinearLayout.LayoutParams bp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        bp1.setMarginEnd(dp(8));
+        btns.addView(testBtn, bp1);
+
+        TextView benchBtn = text(Strings.t(busy && benchmarkingComputer ? "Benchmarking…" : "Benchmark"), 13.5f, accent);
+        benchBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        benchBtn.setGravity(Gravity.CENTER);
+        benchBtn.setSingleLine(true);
+        benchBtn.setEllipsize(TextUtils.TruncateAt.END);
+        benchBtn.setPadding(dp(12), dp(11), dp(12), dp(11));
+        benchBtn.setBackground(UiKit.ripple(this, UiKit.alpha(accent, 0x26), 12, accent | 0xFF000000));
+        if (!busy) benchBtn.setOnClickListener(v -> benchmarkComputer());
+        else benchBtn.setAlpha(0.55f);
+        btns.addView(benchBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout.LayoutParams rowP = matchWrap();
+        rowP.topMargin = dp(12);
+        conn.addView(btns, rowP);
+        list.addView(conn, cardParams(8));
 
         list.addView(header("Computer Stockfish depth"));
         list.addView(segments(GameReview.REVIEW_DEPTH_NAMES, GameReview.computerDepthIndex(),
@@ -1007,10 +1636,88 @@ public final class SettingsScreen extends ContextWrapper {
         list.addView(header("Computer Stockfish threads"));
         list.addView(segments(threadNames, selected, index -> BridgeSettings.setThreads(threadChoices[index])),
             cardParams());
-        list.addView(caption("Auto can split longer Standard reviews across two Stockfish processes that share the available threads."));
+        list.addView(caption("Auto uses the optimal thread count reported by the computer."));
+
+        // Inline benchmark results card right below on the page (no popup dialog)
+        if (lastBenchmark != null || lastBenchmarkError != null) {
+            list.addView(header("Benchmark results"));
+            list.addView(buildInlineBenchmarkCard(), cardParams());
+        }
     }
 
-    /** Find the computer on the network: sweeps this Wi-Fi and keeps the addresses that answered. */
+    private View buildInlineBenchmarkCard() {
+        LinearLayout box = card();
+        box.setPadding(dp(16), dp(14), dp(16), dp(16));
+        if (lastBenchmarkError != null) {
+            box.addView(text(lastBenchmarkError, 13.5f, UiKit.DANGER));
+            return box;
+        }
+        BridgeBenchmark.Report report = lastBenchmark;
+        String sub = String.format(Locale.ROOT, "Startup %.2fs · %d threads · %d MB hash",
+            report.startupMillis / 1000f, report.threads, report.hashMb);
+        TextView subView = text(sub, 12.5f, UiKit.MUTED);
+        subView.setTypeface(Typeface.MONOSPACE);
+        box.addView(subView);
+
+        long maxMs = 1;
+        for (long ms : report.millis) if (ms > maxMs) maxMs = ms;
+        String[] depthNames = GameReview.REVIEW_DEPTH_NAMES;
+        for (int i = 0; i < BridgeBenchmark.BUDGETS.length; i++) {
+            long nodes = BridgeBenchmark.BUDGETS[i];
+            String label = nodes >= 1_000_000 ? (nodes / 1_000_000) + "M" : (nodes / 1_000) + "k";
+            String name = i < depthNames.length ? Strings.t(depthNames[i]) : "";
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            TextView left = text(label + (name.isEmpty() ? "" : " · " + name), 13, UiKit.TEXT);
+            left.setTypeface(Typeface.DEFAULT_BOLD);
+            row.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView right = text(String.format(Locale.ROOT, "%.2fs", report.millis[i] / 1000f), 13, UiKit.TEXT);
+            right.setTypeface(Typeface.MONOSPACE);
+            row.addView(right);
+
+            LinearLayout.LayoutParams rp = matchWrap();
+            rp.topMargin = dp(i == 0 ? 12 : 10);
+            box.addView(row, rp);
+
+            float frac = Math.max(0.06f, (float) report.millis[i] / (float) maxMs);
+            LinearLayout track = new LinearLayout(this);
+            track.setOrientation(LinearLayout.HORIZONTAL);
+            track.setBackground(UiKit.rounded(this, UiKit.ELEVATED, 99, 0));
+            track.setClipToOutline(true);
+            View fill = new View(this);
+            fill.setBackground(UiKit.rounded(this, accent | 0xFF000000, 99, 0));
+            track.addView(fill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, frac));
+            if (frac < 1f) {
+                track.addView(new View(this), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - frac));
+            }
+            LinearLayout.LayoutParams barP = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6));
+            barP.topMargin = dp(5);
+            box.addView(track, barP);
+        }
+        return box;
+    }
+
+    private View kvRow(String key, String value, Runnable onClick) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(11), dp(12), dp(11));
+        if (onClick != null) row.setBackground(UiKit.ripple(this));
+        TextView k = text(Strings.t(key), 13, UiKit.MUTED);
+        row.addView(k);
+        TextView v = text(value, 13, UiKit.TEXT);
+        v.setTypeface(Typeface.MONOSPACE);
+        v.setGravity(Gravity.END);
+        v.setSingleLine(true);
+        v.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        vp.setMarginStart(dp(12));
+        row.addView(v, vp);
+        if (onClick != null) row.setOnClickListener(view -> onClick.run());
+        return row;
+    }
+
     private void renderNetworkScan() {
         String host = BridgeSettings.host();
         list.addView(header("This network"));
@@ -1018,88 +1725,88 @@ public final class SettingsScreen extends ContextWrapper {
         list.addView(rows, cardParams());
         rows.addView(infoRow("Computer address", host.isEmpty() ? "Not set" : BridgeSettings.address()));
         rows.addView(divider(16));
-        rows.addView(actionRow("Find on the network",
+        rows.addView(actionRow(scanningNetwork ? "Checking…" : "Find on the network",
             "Sweeps this Wi-Fi on port " + BridgeSettings.port() + " and fills in what answers.",
-            this::findComputerBridge));
-        rows.addView(divider(16));
-        rows.addView(actionRow("Saved addresses", savedAddressesText(), this::showSavedAddresses));
+            scanningNetwork ? null : this::findComputerBridge));
         rows.addView(divider(16));
         rows.addView(switchRow("Find the computer automatically",
             "When no address answers, a review sweeps the Wi-Fi once.",
             BridgeSettings.autoScan(), BridgeSettings::setAutoScan));
+
+        // Inline scan results (no popup dialog)
+        if (lastScanResult != null) {
+            list.addView(header("Scan results"));
+            LinearLayout scanCard = card();
+            list.addView(scanCard, cardParams());
+            if (lastScanResult.devices.isEmpty()) {
+                scanCard.addView(infoRow("No sf-bridge found",
+                    "Nothing answered on port " + lastScanPort + " in " + lastScanResult.scanned
+                        + " addresses. Make sure phone and PC are on the same Wi-Fi."));
+            } else {
+                for (int i = 0; i < lastScanResult.devices.size(); i++) {
+                    BridgeDiscovery.Device device = lastScanResult.devices.get(i);
+                    if (i > 0) scanCard.addView(divider(16));
+                    scanCard.addView(actionRow(device.label(), device.host + ":" + device.port, () -> useBridge(device)));
+                }
+            }
+        }
+
+        // Inline saved addresses (no popup dialog)
+        List<String> saved = BridgeSettings.saved();
+        list.addView(header("Saved addresses"));
+        LinearLayout savedCard = card();
+        list.addView(savedCard, cardParams());
+        if (saved.isEmpty()) {
+            savedCard.addView(infoRow("None yet: saved after a review connects.", null));
+        } else {
+            for (int i = 0; i < saved.size(); i++) {
+                String addr = saved.get(i);
+                if (i > 0) savedCard.addView(divider(16));
+                savedCard.addView(actionRow(addr, null, () -> {
+                    BridgeSettings.use(addr);
+                    render();
+                    Toast.makeText(this, "Address set to " + addr, Toast.LENGTH_SHORT).show();
+                }));
+            }
+            savedCard.addView(divider(16));
+            savedCard.addView(actionRow("Forget all", null, () -> {
+                BridgeSettings.forgetAll();
+                render();
+            }));
+        }
         list.addView(caption("Keep only an address your router does not hand out by lease."));
     }
 
-    /** "2 addresses", or the note that nothing has worked yet. */
-    private static String savedAddressesText() {
-        int count = BridgeSettings.saved().size();
-        if (count == 0) return "None yet: saved after a review connects.";
-        return count == 1 ? "1 address" : count + " addresses";
-    }
-
-    /** The addresses that worked, to pick one from or to throw away. */
-    private void showSavedAddresses() {
-        final List<String> saved = BridgeSettings.saved();
-        if (saved.isEmpty()) {
-            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Saved addresses")
-                .setMessage("Addresses are kept after a review connects through them. Keep only addresses "
-                    + "your router does not hand out by lease.")
-                .setPositiveButton("OK", null)
-                .show();
-            return;
-        }
-        final String[] addresses = saved.toArray(new String[0]);
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Saved addresses")
-            .setItems(addresses, (dialog, which) -> {
-                BridgeSettings.use(addresses[which]);
-                render();
-                Toast.makeText(this, "Address set to " + addresses[which], Toast.LENGTH_SHORT).show();
-            })
-            .setNegativeButton("Forget all", (dialog, which) -> {
-                BridgeSettings.forgetAll();
-                render();
-            })
-            .show();
-    }
-
     private void askComputerAddress() {
+        Activity owner = activity();
+        if (owner == null) return;
         String host = BridgeSettings.host();
-        EditText field = dialogField(host.isEmpty() ? "" : host + ":" + BridgeSettings.port());
-        field.setHint("192.168.1.10:7892");
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Computer address")
-            .setView(inset(field))
-            .setPositiveButton("Save", (dialog, which) -> {
+        EditText field = formInput("192.168.1.10:7892", 1);
+        field.setText(host.isEmpty() ? "" : host + ":" + BridgeSettings.port());
+        UiKit.showDialog(owner, Strings.t("Computer address"), null, field,
+            Strings.t("Save"), () -> {
                 BridgeSettings.setHost(field.getText().toString());
                 render();
-            })
-            .setNegativeButton("Cancel", null)
-            .show();
+            }, Strings.t("Cancel"), null, accent);
     }
 
     private void askComputerToken() {
-        EditText field = dialogField(BridgeSettings.token());
-        field.setHint("the token sf-bridge printed");
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Bridge token")
-            .setView(inset(field))
-            .setPositiveButton("Save", (dialog, which) -> {
+        Activity owner = activity();
+        if (owner == null) return;
+        EditText field = formInput("sf-bridge token", 1);
+        field.setText(BridgeSettings.token());
+        UiKit.showDialog(owner, Strings.t("Bridge token"), null, field,
+            Strings.t("Save"), () -> {
                 BridgeSettings.setToken(field.getText().toString());
                 render();
-            })
-            .setNegativeButton("Cancel", null)
-            .show();
+            }, Strings.t("Cancel"), null, accent);
     }
 
-    /**
-     * Sweeps the phone's own subnet for sf-bridge on a worker thread, then fills in what answered, so
-     * the address never has to be read off ipconfig and does not go stale when the router changes it.
-     */
     private void findComputerBridge() {
+        if (scanningNetwork) return;
         final int port = BridgeSettings.port();
-        Toast.makeText(this, "Looking for sf-bridge on this network…", Toast.LENGTH_SHORT).show();
+        scanningNetwork = true;
+        render();
         new Thread(() -> {
             BridgeDiscovery.Result result;
             try {
@@ -1108,32 +1815,15 @@ public final class SettingsScreen extends ContextWrapper {
                 result = BridgeDiscovery.Result.NONE;
             }
             final BridgeDiscovery.Result found = result;
-            runOnUiThread(() -> showFoundBridges(found, port));
+            runOnUiThread(() -> {
+                scanningNetwork = false;
+                if (!alive()) return;
+                lastScanResult = found;
+                lastScanPort = port;
+                if (found.devices.size() == 1) useBridge(found.devices.get(0));
+                else render();
+            });
         }, "MorpheBridgeDiscovery").start();
-    }
-
-    private void showFoundBridges(BridgeDiscovery.Result result, int port) {
-        if (result.devices.isEmpty()) {
-            showDialog(new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("No sf-bridge found")
-                .setMessage("Nothing answered on port " + port + " in the " + result.scanned
-                    + " addresses of this network.\n\nThis phone and your computer have to be on the same "
-                    + "Wi-Fi. Guest and office networks often keep devices from reaching each other at all, "
-                    + "and Windows blocks the bridge on a network it calls public until the sf-bridge rule "
-                    + "is allowed there too.")
-                .setPositiveButton("OK", null));
-            return;
-        }
-        if (result.devices.size() == 1) {
-            useBridge(result.devices.get(0));
-            return;
-        }
-        final String[] labels = new String[result.devices.size()];
-        for (int i = 0; i < labels.length; i++) labels[i] = result.devices.get(i).label();
-        showDialog(new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("sf-bridge on this network")
-            .setItems(labels, (dialog, which) -> useBridge(result.devices.get(which)))
-            .setNegativeButton("Cancel", null));
     }
 
     private void useBridge(BridgeDiscovery.Device device) {
@@ -1141,48 +1831,46 @@ public final class SettingsScreen extends ContextWrapper {
         BridgeSettings.setHost(device.host);
         BridgeSettings.remember(device.host, device.port);
         render();
-        Toast.makeText(this, "Address set to " + device.host + ":" + device.port,
-            Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Address set to " + device.host + ":" + device.port, Toast.LENGTH_SHORT).show();
     }
 
-    /** Asks the computer from a worker thread: a sleeping computer would otherwise freeze this screen. */
     private void testComputerBridge() {
         if (computerWorker != null) return;
         benchmarkingComputer = false;
         computerWorker = new Thread(() -> {
             String problem = NetEngine.ping();
             runOnUiThread(() -> {
-                if (!finishComputerAction()) return;
-                Toast.makeText(this,
-                    problem == null ? "The computer answered: its Stockfish is ready" : problem,
-                    Toast.LENGTH_LONG).show();
+                lastPingOk = problem == null;
+                lastPingMessage = problem == null ? Strings.t("Stockfish is ready") : problem;
+                finishComputerAction();
             });
         }, "MorpheBridgeTest");
         render();
         computerWorker.start();
     }
 
-    /**
-     * Times the computer on the review's four budgets: one connection, one Stockfish, the start-up
-     * measured apart because a review pays it once and not for every move.
-     */
     private void benchmarkComputer() {
         if (computerWorker != null) return;
         benchmarkingComputer = true;
+        lastBenchmarkError = null;
         computerWorker = new Thread(() -> {
-            String message;
+            BridgeBenchmark.Report report = null;
+            String error = null;
             try {
-                message = benchmarkText(BridgeBenchmark.run());
+                report = BridgeBenchmark.run();
             } catch (IOException e) {
-                message = e.getMessage() == null ? e.toString() : e.getMessage();
+                error = e.getMessage() == null ? e.toString() : e.getMessage();
             }
-            String result = message;
+            BridgeBenchmark.Report finalReport = report;
+            String finalError = error;
             runOnUiThread(() -> {
-                if (!finishComputerAction()) return;
-                showDialog(new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                    .setTitle("Computer Stockfish")
-                    .setMessage(result)
-                    .setPositiveButton("OK", null));
+                lastBenchmark = finalReport;
+                lastBenchmarkError = finalError;
+                if (finalReport != null) {
+                    lastPingOk = true;
+                    lastPingMessage = Strings.t("Stockfish is ready");
+                }
+                finishComputerAction();
             });
         }, "MorpheBridgeBenchmark");
         render();
@@ -1196,70 +1884,38 @@ public final class SettingsScreen extends ContextWrapper {
         return true;
     }
 
-    /** Whether this screen is still there to show a result on: the worker may outlive it. */
     private boolean alive() {
         return !closed;
-    }
-
-    /** A dialog from a worker's result, dropped when the screen closed while the work ran. */
-    private void showDialog(AlertDialog.Builder builder) {
-        if (alive()) builder.show();
-    }
-
-    private static String benchmarkText(BridgeBenchmark.Report report) {
-        StringBuilder text = new StringBuilder();
-        text.append(String.format(Locale.ROOT, "Starting Stockfish once: %.2f s%n", report.startupMillis / 1000f));
-        text.append(String.format(Locale.ROOT, "threads %d, hash %d MB%n%n", report.threads, report.hashMb));
-        for (int i = 0; i < BridgeBenchmark.BUDGETS.length; i++) {
-            long nodes = BridgeBenchmark.BUDGETS[i];
-            String label = nodes >= 1_000_000 ? (nodes / 1_000_000) + "M" : (nodes / 1_000) + "k";
-            text.append(String.format(Locale.ROOT, "%-3s nodes a move: %.2f s%n", label, report.millis[i] / 1000f));
-        }
-        text.append("\nThis measures one position at a time. Auto can search separate positions in parallel in longer Standard reviews.");
-        return text.toString();
-    }
-
-    /** A text field that stays readable on the dialog's own theme. */
-    private EditText dialogField(String value) {
-        EditText field = new EditText(this);
-        field.setText(value);
-        field.setSingleLine(true);
-        field.setTextColor(TEXT);
-        field.setHintTextColor(TEXT_SECONDARY);
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(cardColor);
-        shape.setCornerRadius(dp(10));
-        field.setBackground(shape);
-        field.setPadding(dp(14), dp(12), dp(14), dp(12));
-        return field;
-    }
-
-    private View inset(View view) {
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setPadding(dp(20), dp(8), dp(20), 0);
-        wrap.addView(view, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return wrap;
     }
 
     private void renderPuzzles() {
         list.addView(header("Your rating"));
         LinearLayout rating = card();
         list.addView(rating, cardParams());
-        TextView value = text(LichessPuzzles.ratingText(), 34, TEXT);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(16), dp(14), dp(16), dp(12));
+        LinearLayout stats = new LinearLayout(this);
+        stats.setOrientation(LinearLayout.VERTICAL);
+        TextView value = text(LichessPuzzles.ratingText(), 34, UiKit.TEXT);
         value.setTypeface(Typeface.DEFAULT_BOLD);
-        value.setPadding(dp(16), dp(14), dp(16), 0);
-        rating.addView(value);
-        TextView record = text(LichessPuzzles.solvedCount() + " solved, " + LichessPuzzles.failedCount() + " failed",
-            13, TEXT_SECONDARY);
-        record.setPadding(dp(16), dp(2), dp(16), dp(12));
-        rating.addView(record);
+        stats.addView(value);
+        TextView record = text(LichessPuzzles.solvedCount() + " " + Strings.t("solved")
+            + ", " + LichessPuzzles.failedCount() + " " + Strings.t("failed"),
+            12.5f, UiKit.MUTED);
+        stats.addView(record);
+        top.addView(stats, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ImageView logo = UiKit.glyph(this, "morphe_logo_lichess", 0);
+        if (logo != null) top.addView(logo, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        rating.addView(top, matchWrap());
+
         rating.addView(divider(16));
-        rating.addView(actionRow("Reset rating", "Start over from 1500; it settles again.",
-            () -> {
-                LichessPuzzles.resetRating();
-                render();
-            }));
+        rating.addView(actionRow("Reset rating", "Start over from 1500; it settles again.", () -> {
+            LichessPuzzles.resetRating();
+            render();
+        }));
 
         list.addView(header("Puzzles"));
         int target = LichessPuzzles.targetRating();
@@ -1273,20 +1929,19 @@ public final class SettingsScreen extends ContextWrapper {
         list.addView(caption("Lichess's puzzles, solved offline and rated on this phone."));
     }
 
-    /** What is on the phone, a download's progress, or the packs to download. */
     private LinearLayout offlinePuzzles() {
         LinearLayout offline = card();
         Integer progress = LichessPuzzles.downloadProgress();
         boolean deleting = LichessPuzzles.deleting();
         if (deleting) progress = -1;
-        // Counted in the background: the page shows again once they are.
         int[] counts = progress == null ? LichessPuzzles.counts(this::render) : null;
-        String status = deleting ? "Deleting…"
-            : progress != null ? "Downloading…" + (progress >= 0 ? " " + progress + "%" : "")
-            : counts == null ? "Counting the puzzles on this phone…"
-            : counts[0] == 0 ? "None on this phone yet"
-            : String.format(Locale.ROOT, "%,d puzzles on this phone, %,d solved", counts[0], counts[1]);
-        TextView statusText = text(status, 15, TEXT);
+        String status = deleting ? Strings.t("Deleting…")
+            : progress != null ? Strings.t("Downloading…") + (progress >= 0 ? " " + progress + "%" : "")
+            : counts == null ? Strings.t("Counting the puzzles on this phone…")
+            : counts[0] == 0 ? Strings.t("None on this phone yet")
+            : String.format(Locale.ROOT, "%,d " + Strings.t("puzzles on this phone") + ", %,d " + Strings.t("solved"),
+                counts[0], counts[1]);
+        TextView statusText = text(status, 14, UiKit.TEXT);
         statusText.setPadding(dp(16), dp(14), dp(16), dp(14));
         offline.addView(statusText);
         if (progress != null) {
@@ -1296,8 +1951,7 @@ public final class SettingsScreen extends ContextWrapper {
             bar.setProgress(Math.max(0, progress));
             bar.setProgressTintList(ColorStateList.valueOf(accent | 0xFF000000));
             bar.setIndeterminateTintList(ColorStateList.valueOf(accent | 0xFF000000));
-            LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            LinearLayout.LayoutParams barParams = matchWrap();
             barParams.setMargins(dp(16), 0, dp(16), dp(14));
             offline.addView(bar, barParams);
             list.postDelayed(this::render, 500);
@@ -1307,7 +1961,8 @@ public final class SettingsScreen extends ContextWrapper {
             for (int i = 0; i < names.length; i++) {
                 int pack = i;
                 offline.addView(divider(16));
-                offline.addView(actionRow("Download " + names[i] + " puzzles", sizes[i], () -> {
+                String packLabel = Strings.t("Download") + " " + Strings.t(names[i]) + " " + Strings.t("puzzles");
+                offline.addView(actionRow(packLabel, sizes[i], () -> {
                     LichessPuzzles.download(pack);
                     render();
                 }));
@@ -1323,167 +1978,26 @@ public final class SettingsScreen extends ContextWrapper {
         return offline;
     }
 
-    /** The welcome screens' steps, for the features this app was patched with. */
-    private List<String> welcomeSteps() {
-        List<String> steps = new ArrayList<>();
-        steps.add(WELCOME_THANKS);
-        if (Features.gameReviewPatched()) steps.add(WELCOME_REVIEWS);
-        if (Features.lichessPuzzlesPatched()) steps.add(WELCOME_PUZZLES);
-        return steps;
-    }
-
-    private void renderWelcome() {
-        List<String> steps = welcomeSteps();
-        welcomeStep = Math.max(0, Math.min(welcomeStep, steps.size() - 1));
-        String step = steps.get(welcomeStep);
-        if (steps.size() > 1) list.addView(stepDots(steps.size(), welcomeStep));
-        if (WELCOME_THANKS.equals(step)) {
-            LinearLayout hero = new LinearLayout(this);
-            hero.setOrientation(LinearLayout.VERTICAL);
-            hero.setGravity(Gravity.CENTER_HORIZONTAL);
-            hero.setPadding(dp(24), dp(20), dp(24), dp(8));
-            try {
-                ImageView appIcon = new ImageView(this);
-                appIcon.setImageDrawable(getPackageManager().getApplicationIcon(getApplicationInfo()));
-                hero.addView(appIcon, new LinearLayout.LayoutParams(dp(68), dp(68)));
-            } catch (Throwable ignored) {
-                // No icon to show.
-            }
-            TextView brand = text(TITLE, 26, TEXT);
-            brand.setTypeface(Typeface.DEFAULT_BOLD);
-            brand.setGravity(Gravity.CENTER);
-            brand.setPadding(0, dp(12), 0, dp(6));
-            hero.addView(brand);
-
-            TextView badge = text(Strings.t("Best Chess Patch right now"), 12, contrast(accent));
-            badge.setTypeface(Typeface.DEFAULT_BOLD);
-            badge.setGravity(Gravity.CENTER);
-            badge.setPadding(dp(12), dp(5), dp(12), dp(5));
-            GradientDrawable badgeBg = new GradientDrawable();
-            badgeBg.setColor(accent | 0xFF000000);
-            badgeBg.setCornerRadius(dp(999));
-            badge.setBackground(badgeBg);
-            LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            badgeParams.bottomMargin = dp(8);
-            hero.addView(badge, badgeParams);
-
-            TextView meta = text("v" + patchVersion() + " · Chess.com " + appVersion(), 13, accent);
-            meta.setTypeface(Typeface.DEFAULT_BOLD);
-            meta.setGravity(Gravity.CENTER);
-            hero.addView(meta);
-
-            TextView tagline = text(
-                Strings.t("Unlocked, faster, and localized — configure everything in More → Showshin's Patches."),
-                14, TEXT_SECONDARY);
-            tagline.setGravity(Gravity.CENTER);
-            tagline.setPadding(0, dp(8), 0, dp(8));
-            hero.addView(tagline);
-            list.addView(hero);
-
-            LinearLayout highlights = card();
-            list.addView(highlights, cardParams());
-            highlights.addView(welcomeHighlightRow("glyph_board_analysis",
-                "Unlimited Game Review", "Stockfish 19 · Cloud Eval · PC · Lichess · Chessigma"));
-            highlights.addView(divider(52));
-            highlights.addView(welcomeHighlightRow("glyph_game_type_puzzle",
-                "Lichess Puzzles", "Offline packs · Fast import · Local rating"));
-            highlights.addView(divider(52));
-            highlights.addView(welcomeHighlightRow("glyph_board_simple_brush",
-                "Themes, Board & Tools", "All themes · Arrows · Disable FLAG_SECURE"));
-            highlights.addView(divider(52));
-            highlights.addView(welcomeHighlightRow("glyph_circle_block_megaphone",
-                "Speed, No Ads & Privacy", "Prefer IPv4 · Ad-free · Telemetry blocked"));
-
-            list.addView(header("Language"));
-            LinearLayout langCard = card();
-            list.addView(langCard, cardParams());
-            langCard.addView(actionRow("Language", Strings.currentLabel(), this::pickLanguage));
-        } else if (WELCOME_REVIEWS.equals(step)) {
-            if (GameReview.lichessMethod() == null) GameReview.setLichessMethod(GameReview.LICHESS_SERVERS);
-            list.addView(headline(Strings.t("Game reviews")));
-            boolean localReview = Features.stockfishPatched();
-            boolean computerReview = GameReview.computerReview();
-            if (localReview || computerReview) {
-                list.addView(lead(Strings.t(
-                    "Choose Chess.com, offline Stockfish 19 on your phone, Stockfish on your PC, Lichess, or Chessigma for any finished game.")));
-                if (localReview) reviewDepthChoice();
-            } else {
-                list.addView(lead(Strings.t(
-                    "Choose Chess.com, Lichess, or Chessigma for any finished game.")));
-            }
-            lichessMethodChoice();
-            list.addView(caption(Strings.t("You can change these any time in More → Showshin's Patches → Game Review.")));
-        } else {
-            list.addView(headline(Strings.t("Lichess puzzles")));
-            list.addView(lead(Strings.t(
-                "Puzzles from Lichess play offline in Chess.com's own puzzle screen with a local rating. Download a pack now or skip for later.")));
-            list.addView(header("Offline puzzles"));
-            list.addView(offlinePuzzles(), cardParams());
-            list.addView(caption(Strings.t("You can download more or delete them any time in More → Showshin's Patches → Lichess Puzzles.")));
-        }
-        boolean last = welcomeStep == steps.size() - 1;
-        welcomeButton.setText(Strings.t(last ? "Done" : "Next"));
-        welcomeButton.setOnClickListener(view -> {
-            if (last) {
-                close();
-            } else {
-                welcomeStep++;
-                render();
-            }
-        });
-    }
-
-    private View welcomeHighlightRow(String iconName, String titleText, String detailText) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(12), dp(16), dp(12));
-        View glyph = icon(iconName, accent);
-        if (glyph != null) row.addView(glyph, new LinearLayout.LayoutParams(dp(22), dp(22)));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMarginStart(glyph != null ? dp(14) : 0);
-        row.addView(texts(titleText, detailText), lp);
-        return row;
-    }
-
-    /** Where the welcome screens are: a dot for each, the current one in the accent colour. */
-    private View stepDots(int count, int current) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER);
-        row.setPadding(0, dp(8), 0, 0);
-        for (int i = 0; i < count; i++) {
-            View dot = new View(this);
-            GradientDrawable shape = new GradientDrawable();
-            shape.setShape(GradientDrawable.OVAL);
-            shape.setColor(i == current ? accent | 0xFF000000 : lineColor);
-            dot.setBackground(shape);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(8), dp(8));
-            params.setMargins(dp(4), 0, dp(4), 0);
-            row.addView(dot, params);
-        }
-        return row;
-    }
+    // ==================== SHARED UI BUILDERS ====================
 
     private TextView headline(String value) {
-        TextView headline = text(Strings.t(value), 28, TEXT);
+        TextView headline = text(Strings.t(value), 24, UiKit.TEXT);
         headline.setTypeface(Typeface.DEFAULT_BOLD);
-        headline.setPadding(dp(28), dp(20), dp(28), dp(6));
+        headline.setPadding(dp(18), dp(14), dp(18), dp(4));
         return headline;
     }
 
     private TextView lead(String value) {
-        TextView lead = text(Strings.t(value), 16, TEXT_SECONDARY);
-        lead.setPadding(dp(28), dp(8), dp(28), dp(4));
+        TextView lead = text(Strings.t(value), 14, UiKit.MUTED);
+        lead.setPadding(dp(18), dp(4), dp(18), dp(4));
         lead.setLineSpacing(dp(2), 1f);
         return lead;
     }
 
-    /** A rating picker for the puzzles, 400 to 3000 in steps of 25. */
     private View ratingSlider(int rating) {
         LinearLayout row = card();
         row.setPadding(dp(16), dp(12), dp(16), dp(12));
-        TextView label = text("Puzzles near " + rating, 15, TEXT);
+        TextView label = text(Strings.t("Puzzles near") + " " + rating, 14, UiKit.TEXT);
         row.addView(label);
         SeekBar slider = new SeekBar(this);
         slider.setMax((3000 - 400) / 25);
@@ -1491,28 +2005,20 @@ public final class SettingsScreen extends ContextWrapper {
         slider.setProgressTintList(ColorStateList.valueOf(accent | 0xFF000000));
         slider.setThumbTintList(ColorStateList.valueOf(accent | 0xFF000000));
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
                 label.setText("Puzzles near " + (400 + value * 25));
             }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar bar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar bar) {
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {
                 LichessPuzzles.setTargetRating(400 + bar.getProgress() * 25);
             }
         });
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams params = matchWrap();
         params.topMargin = dp(8);
         row.addView(slider, params);
         return row;
     }
 
-    /** A list row that only says something: no click, no ripple. */
     private View infoRow(String title, String summary) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1525,36 +2031,39 @@ public final class SettingsScreen extends ContextWrapper {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(16), dp(12), dp(16), dp(12));
-        row.setMinimumHeight(dp(56));
-        if (action != null) row.setBackground(ripple());
-        TextView titleText = text(Strings.t(title), 16, action == null ? TEXT_SECONDARY : accent);
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        texts.addView(titleText);
+        row.setMinimumHeight(dp(54));
+        if (action != null) row.setBackground(UiKit.ripple(this));
+        TextView titleText = text(Strings.t(title), 14.5f, action == null ? UiKit.MUTED : accent);
+        titleText.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(titleText);
         if (summary != null) {
-            TextView detail = text(Strings.t(summary), 13, TEXT_SECONDARY);
+            TextView detail = text(Strings.t(summary), 12, UiKit.MUTED);
             detail.setPadding(0, dp(2), 0, 0);
-            texts.addView(detail);
+            box.addView(detail);
         }
-        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        if (action != null) row.setOnClickListener(view -> action.run());
+        row.addView(box, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (action != null) {
+            row.addView(text("›", 18, UiKit.MUTED));
+            row.setOnClickListener(view -> action.run());
+        }
         return row;
     }
 
-    /** Two ranks of a board in the given colours. */
     private View boardPreview(int dark, int light) {
         return new View(this) {
-            private final Paint paint = new Paint();
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Path clip = new Path();
             private final RectF bounds = new RectF();
 
             @Override
             protected void onDraw(Canvas canvas) {
                 float size = Math.min(getWidth() / 8f, getHeight() / 2f);
-                float left = (getWidth() - size * 8) / 2;
+                float left = (getWidth() - size * 8) / 2f;
                 bounds.set(left, 0, left + size * 8, size * 2);
                 clip.reset();
-                clip.addRoundRect(bounds, dp(6), dp(6), Path.Direction.CW);
+                clip.addRoundRect(bounds, dp(8), dp(8), Path.Direction.CW);
                 canvas.save();
                 canvas.clipPath(clip);
                 for (int row = 0; row < 2; row++) {
@@ -1569,7 +2078,6 @@ public final class SettingsScreen extends ContextWrapper {
         };
     }
 
-    /** A 3×3 corner of a board, ringed in the accent colour when chosen. */
     private View miniBoard(int dark, int light, boolean selected) {
         return new View(this) {
             private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1579,7 +2087,7 @@ public final class SettingsScreen extends ContextWrapper {
             @Override
             protected void onDraw(Canvas canvas) {
                 float side = Math.min(getWidth(), getHeight());
-                float ring = dp(3);
+                float ring = dp(2.5f);
                 float left = (getWidth() - side) / 2 + ring * 1.5f, top = (getHeight() - side) / 2 + ring * 1.5f;
                 float inner = side - ring * 3, square = inner / 3;
                 bounds.set(left, top, left + inner, top + inner);
@@ -1599,7 +2107,7 @@ public final class SettingsScreen extends ContextWrapper {
                 if (selected) {
                     paint.setStyle(Paint.Style.STROKE);
                     paint.setStrokeWidth(ring);
-                    paint.setColor(accent);
+                    paint.setColor(accent | 0xFF000000);
                     bounds.inset(-ring, -ring);
                     canvas.drawRoundRect(bounds, dp(8), dp(8), paint);
                 }
@@ -1607,7 +2115,6 @@ public final class SettingsScreen extends ContextWrapper {
         };
     }
 
-    /** A round swatch, with a ring and a check when chosen. */
     private View dot(int color, boolean selected) {
         return new View(this) {
             private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1619,26 +2126,25 @@ public final class SettingsScreen extends ContextWrapper {
                 float radius = Math.min(getWidth(), getHeight()) / 2f - dp(3);
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(color | 0xFF000000);
-                canvas.drawCircle(cx, cy, selected ? radius - dp(4) : radius, paint);
+                canvas.drawCircle(cx, cy, selected ? radius - dp(3.5f) : radius, paint);
                 if (!selected) return;
                 paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(dp(2.5f));
-                paint.setColor(TEXT);
+                paint.setStrokeWidth(dp(2));
+                paint.setColor(UiKit.TEXT);
                 canvas.drawCircle(cx, cy, radius, paint);
-                float s = radius * 0.32f;
+                float s = radius * 0.30f;
                 check.reset();
                 check.moveTo(cx - s, cy);
                 check.lineTo(cx - s * 0.25f, cy + s * 0.75f);
                 check.lineTo(cx + s * 1.1f, cy - s * 0.7f);
                 paint.setStrokeCap(Paint.Cap.ROUND);
                 paint.setStrokeJoin(Paint.Join.ROUND);
-                paint.setColor(contrast(color));
+                paint.setColor(UiKit.contrast(color));
                 canvas.drawPath(check, paint);
             }
         };
     }
 
-    /** What the accent looks like: a chess.com button, a switch, a link and the shades. */
     private View accentPreview(int color) {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
@@ -1648,91 +2154,59 @@ public final class SettingsScreen extends ContextWrapper {
         row.setGravity(Gravity.CENTER_VERTICAL);
         int[] ladder = Accent.ladder(color);
 
-        TextView button = text("Play", 17, contrast(color));
-        button.setTypeface(Typeface.DEFAULT_BOLD);
-        button.setGravity(Gravity.CENTER);
-        GradientDrawable edge = new GradientDrawable();
-        edge.setColor(ladder[7]);
-        edge.setCornerRadius(dp(10));
-        GradientDrawable face = new GradientDrawable();
-        face.setColor(color | 0xFF000000);
-        face.setCornerRadius(dp(10));
-        LayerDrawable shape = new LayerDrawable(new Drawable[] {edge, face});
-        shape.setLayerInset(1, 0, 0, 0, dp(4));
-        button.setBackground(shape);
-        button.setPadding(dp(28), dp(10), dp(28), dp(14));
+        TextView button = UiKit.cta(this, "Play", color);
+        button.setPadding(dp(26), dp(10), dp(26), dp(13));
         row.addView(button);
 
         LinearLayout side = new LinearLayout(this);
         side.setOrientation(LinearLayout.VERTICAL);
         side.setGravity(Gravity.END);
-        Switch sample = new Switch(this);
-        tint(sample, color);
-        sample.setChecked(true);
+        UiKit.PillSwitch sample = new UiKit.PillSwitch(this, true, false, color, null);
         sample.setClickable(false);
-        sample.setFocusable(false);
-        side.addView(sample, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView link = text("Best move", 15, color | 0xFF000000);
+        side.addView(sample);
+        TextView link = text("Best move", 14, color | 0xFF000000);
         link.setTypeface(Typeface.DEFAULT_BOLD);
         link.setPadding(0, dp(6), 0, 0);
-        side.addView(link, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT));
+        side.addView(link, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         row.addView(side, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         column.addView(row);
 
         LinearLayout strip = new LinearLayout(this);
         strip.setOrientation(LinearLayout.HORIZONTAL);
-        GradientDrawable rounded = new GradientDrawable();
-        rounded.setCornerRadius(dp(8));
-        rounded.setColor(Color.TRANSPARENT);
-        strip.setBackground(rounded);
+        strip.setBackground(UiKit.rounded(this, Color.TRANSPARENT, 8, 0));
         strip.setClipToOutline(true);
         for (int shade : ladder) {
             View swatch = new View(this);
             swatch.setBackgroundColor(shade);
             strip.addView(swatch, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         }
-        LinearLayout.LayoutParams stripParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(20));
-        stripParams.topMargin = dp(16);
+        LinearLayout.LayoutParams stripParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(18));
+        stripParams.topMargin = dp(14);
         column.addView(strip, stripParams);
         return column;
-    }
-
-    /** Black or white, whichever reads better on the colour. */
-    private static int contrast(int color) {
-        double luminance = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255;
-        return luminance > 0.62 ? 0xFF262421 : TEXT;
-    }
-
-    private interface OnChecked {
-        void onChecked(boolean checked);
     }
 
     private interface OnIndex {
         void onIndex(int index);
     }
 
-    /** One of a few choices, as a row of pills. */
     private View segments(String[] names, int selected, OnIndex onIndex) {
         LinearLayout row = card();
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(dp(6), dp(6), dp(6), dp(6));
+        row.setPadding(dp(4), dp(4), dp(4), dp(4));
         for (int i = 0; i < names.length; i++) {
             int index = i;
             boolean chosen = i == selected;
-            TextView pill = text(Strings.t(names[i]), 14, chosen ? contrast(accent) : TEXT);
+            TextView pill = text(Strings.t(names[i]), 13, chosen ? UiKit.contrast(accent) : UiKit.MUTED);
+            pill.setTypeface(chosen ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             pill.setGravity(Gravity.CENTER);
-            pill.setPadding(dp(8), dp(10), dp(8), dp(10));
-            if (chosen) {
-                GradientDrawable shape = new GradientDrawable();
-                shape.setColor(accent | 0xFF000000);
-                shape.setCornerRadius(dp(10));
-                pill.setBackground(shape);
-            } else {
-                pill.setBackground(ripple());
-            }
+            pill.setSingleLine(true);
+            pill.setEllipsize(TextUtils.TruncateAt.END);
+            pill.setPadding(dp(4), dp(9), dp(4), dp(9));
+            pill.setBackground(chosen
+                ? UiKit.rounded(this, accent | 0xFF000000, 10, 0)
+                : UiKit.ripple(this, Color.TRANSPARENT, 10, 0));
             pill.setOnClickListener(view -> {
                 onIndex.onIndex(index);
                 render();
@@ -1743,92 +2217,86 @@ public final class SettingsScreen extends ContextWrapper {
     }
 
     private View featureRow(Features.Feature feature) {
+        boolean on = Features.isEnabled(feature.id);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(64));
 
-        LinearLayout main = new LinearLayout(this);
-        main.setOrientation(LinearLayout.HORIZONTAL);
-        main.setGravity(Gravity.CENTER_VERTICAL);
-        main.setPadding(dp(16), dp(12), dp(8), dp(12));
-        main.setMinimumHeight(dp(64));
-        main.setBackground(ripple());
-        View icon = icon(feature.icon, accent);
-        if (icon != null) main.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
-        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        textParams.setMarginStart(icon != null ? dp(16) : 0);
-        main.addView(texts(feature.title, feature.summary), textParams);
-        if (feature.page != null) {
-            View chevron = icon("glyph_arrow_chevron_right", TEXT_SECONDARY);
-            if (chevron == null) chevron = text("›", 22, TEXT_SECONDARY);
-            LinearLayout.LayoutParams chevronParams = new LinearLayout.LayoutParams(dp(20), dp(20));
-            chevronParams.setMarginStart(dp(8));
-            main.addView(chevron, chevronParams);
-        }
-        row.addView(main, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout mainPart = new LinearLayout(this);
+        mainPart.setOrientation(LinearLayout.HORIZONTAL);
+        mainPart.setGravity(Gravity.CENTER_VERTICAL);
+        mainPart.setPadding(dp(16), dp(13), dp(8), dp(13));
+        mainPart.setMinimumHeight(dp(64));
+        mainPart.setBackground(UiKit.ripple(this));
 
-        Switch toggle = toggle(Features.isEnabled(feature.id), checked -> {
-            Features.setEnabled(feature.id, checked);
-            if (Features.DISABLE_FLAG_SECURE.equals(feature.id) && checked) FlagSecure.applyAll();
-            if (NEED_RESTART.contains(feature.id)) restartNeeded();
-        });
+        View glyph = UiKit.glyph(this, feature.icon, on ? accent : UiKit.MUTED);
+        if (glyph != null) mainPart.addView(glyph, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        textParams.setMarginStart(glyph != null ? dp(12) : 0);
+        mainPart.addView(texts(feature.title, feature.summary), textParams);
         if (feature.page != null) {
-            View separator = new View(this);
-            separator.setBackgroundColor(lineColor);
-            row.addView(separator, new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(36)));
-            main.setOnClickListener(view -> open(feature.page));
-        } else {
-            main.setOnClickListener(view -> toggle.toggle());
+            TextView chevron = text("›", 18, UiKit.MUTED);
+            chevron.setPadding(dp(6), 0, dp(2), 0);
+            mainPart.addView(chevron);
         }
-        LinearLayout.LayoutParams switchParams = new LinearLayout.LayoutParams(
+        row.addView(mainPart, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        UiKit.PillSwitch toggle = new UiKit.PillSwitch(this, on, false, accent,
+            checked -> onFeatureToggled(feature.id, checked));
+        if (feature.page != null) mainPart.setOnClickListener(v -> open(feature.page));
+        else mainPart.setOnClickListener(v -> toggle.toggle());
+
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        switchParams.setMarginStart(dp(12));
-        switchParams.setMarginEnd(dp(12));
-        row.addView(toggle, switchParams);
+        sp.setMarginStart(dp(6));
+        sp.setMarginEnd(dp(14));
+        row.addView(toggle, sp);
         return row;
     }
 
     private LinearLayout texts(String title, String summary) {
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        texts.addView(text(Strings.t(title), 16, TEXT));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView t = text(Strings.t(title), 14, UiKit.TEXT);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(t);
         if (summary != null) {
-            TextView detail = text(Strings.t(summary), 13, TEXT_SECONDARY);
+            TextView detail = text(Strings.t(summary), 12, UiKit.MUTED);
             detail.setPadding(0, dp(2), 0, 0);
-            texts.addView(detail);
+            box.addView(detail);
         }
-        return texts;
+        return box;
     }
 
-    private View switchRow(String title, String summary, boolean checked, OnChecked onChecked) {
+    private View switchRow(String title, String summary, boolean checked, UiKit.OnChecked onChecked) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(12), dp(12), dp(12));
-        row.setMinimumHeight(dp(56));
-        row.setBackground(ripple());
+        row.setPadding(dp(16), dp(14), dp(15), dp(14));
+        row.setMinimumHeight(dp(58));
+        row.setBackground(UiKit.ripple(this));
         row.addView(texts(title, summary), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Switch toggle = toggle(checked, onChecked);
-        LinearLayout.LayoutParams switchParams = new LinearLayout.LayoutParams(
+        UiKit.PillSwitch toggle = new UiKit.PillSwitch(this, checked, false, accent, onChecked);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        switchParams.setMarginStart(dp(12));
-        row.addView(toggle, switchParams);
+        sp.setMarginStart(dp(12));
+        row.addView(toggle, sp);
         row.setOnClickListener(view -> toggle.toggle());
         return row;
     }
 
-    private View reorderRow(String title, boolean checked, OnChecked onChecked, Runnable up, Runnable down) {
+    private View reorderRow(String title, boolean checked, UiKit.OnChecked onChecked, Runnable up, Runnable down) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12), dp(4), dp(8), dp(4));
+        row.setPadding(dp(14), dp(6), dp(8), dp(6));
         row.setMinimumHeight(dp(52));
 
-        TextView label = text(title, 16, checked ? TEXT : TEXT_SECONDARY);
-        Switch toggle = toggle(checked, isChecked -> {
-            label.setTextColor(isChecked ? TEXT : TEXT_SECONDARY);
+        TextView label = text(title, 14.5f, checked ? UiKit.TEXT : UiKit.MUTED);
+        UiKit.PillSwitch toggle = new UiKit.PillSwitch(this, checked, false, accent, isChecked -> {
+            label.setTextColor(isChecked ? UiKit.TEXT : UiKit.MUTED);
             onChecked.onChecked(isChecked);
         });
         row.addView(toggle);
@@ -1843,26 +2311,23 @@ public final class SettingsScreen extends ContextWrapper {
         return row;
     }
 
-    /** A colour with its hex value; tapping it opens the colour picker. */
     private View colorRow(String title, int color, ColorPicker.Listener onColor) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(8), dp(16), dp(8));
-        row.setMinimumHeight(dp(56));
-        row.setBackground(ripple());
-        GradientDrawable swatch = new GradientDrawable();
-        swatch.setColor(color | 0xFF000000);
-        swatch.setCornerRadius(dp(6));
-        swatch.setStroke(Math.max(1, dp(1)), 0x33FFFFFF);
+        row.setPadding(dp(15), dp(10), dp(15), dp(10));
+        row.setMinimumHeight(dp(54));
+        row.setBackground(UiKit.ripple(this));
         View box = new View(this);
-        box.setBackground(swatch);
+        box.setBackground(UiKit.rounded(this, color | 0xFF000000, 7, 0x33FFFFFF));
         row.addView(box, new LinearLayout.LayoutParams(dp(24), dp(24)));
-        TextView label = text(title, 16, TEXT);
-        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        labelParams.setMarginStart(dp(16));
-        row.addView(label, labelParams);
-        row.addView(text(String.format(Locale.ROOT, "#%06X", color & 0xFFFFFF), 15, TEXT_SECONDARY));
+        TextView label = text(Strings.t(title), 14.5f, UiKit.TEXT);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMarginStart(dp(14));
+        row.addView(label, lp);
+        TextView hex = text(String.format(Locale.ROOT, "#%06X", color & 0xFFFFFF), 13.5f, UiKit.MUTED);
+        hex.setTypeface(Typeface.MONOSPACE);
+        row.addView(hex);
         row.setOnClickListener(view -> {
             Activity owner = activity();
             if (owner == null) return;
@@ -1874,25 +2339,23 @@ public final class SettingsScreen extends ContextWrapper {
         return row;
     }
 
-    /** A tappable swatch with its name below. */
     private View choice(View swatch, int sizeDp, String name, boolean selected, Runnable onClick) {
         LinearLayout cell = new LinearLayout(this);
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setGravity(Gravity.CENTER_HORIZONTAL);
         cell.setPadding(dp(4), dp(10), dp(4), dp(8));
-        cell.setBackground(ripple());
+        cell.setBackground(UiKit.ripple(this));
         cell.addView(swatch, new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
-        TextView label = text(name, 12, selected ? accent : TEXT_SECONDARY);
+        TextView label = text(name, 11.5f, selected ? accent : UiKit.MUTED);
+        if (selected) label.setTypeface(Typeface.DEFAULT_BOLD);
         label.setGravity(Gravity.CENTER);
         label.setMaxLines(2);
         label.setPadding(0, dp(4), 0, 0);
-        cell.addView(label, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT));
+        cell.addView(label, matchWrap());
         cell.setOnClickListener(view -> onClick.run());
         return cell;
     }
 
-    /** Cells in rows of {@code columns}, on a card. */
     private LinearLayout grid(int columns, List<View> cells) {
         LinearLayout grid = card();
         grid.setPadding(dp(4), dp(4), dp(4), dp(4));
@@ -1905,197 +2368,127 @@ public final class SettingsScreen extends ContextWrapper {
             }
             row.addView(cells.get(i), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
-        // Keep the last row's cells the same width as the others.
         for (int i = cells.size() % columns; i > 0 && i < columns; i++) {
             row.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1f));
         }
         return grid;
     }
 
-    private Switch toggle(boolean checked, OnChecked onChecked) {
-        Switch toggle = new Switch(this);
-        tint(toggle, accent);
-        toggle.setChecked(checked);
-        toggle.setOnCheckedChangeListener((button, isChecked) -> onChecked.onChecked(isChecked));
-        return toggle;
-    }
-
-    private static void tint(Switch toggle, int color) {
-        int[][] states = {new int[] {android.R.attr.state_checked}, new int[] {}};
-        toggle.setThumbTintList(new ColorStateList(states, new int[] {color | 0xFF000000, 0xFFD0CFCD}));
-        toggle.setTrackTintList(new ColorStateList(states, new int[] {(color & 0xFFFFFF) | 0x80000000, 0x55FFFFFF}));
-    }
-
     private View arrow(boolean up, Runnable action) {
-        int color = action == null ? 0x33FFFFFF : TEXT;
-        View arrow = icon(up ? "glyph_arrow_chevron_top" : "glyph_arrow_chevron_bottom", color);
-        if (arrow != null) {
-            ((ImageView) arrow).setScaleType(ImageView.ScaleType.CENTER);
-        } else {
-            TextView text = text(up ? "▲" : "▼", 16, color);
-            text.setGravity(Gravity.CENTER);
-            arrow = text;
+        int color = action == null ? 0x33FFFFFF : UiKit.TEXT;
+        View arrow = UiKit.glyph(this, up ? "glyph_arrow_chevron_top" : "glyph_arrow_chevron_bottom", color);
+        if (arrow instanceof ImageView) ((ImageView) arrow).setScaleType(ImageView.ScaleType.CENTER);
+        else {
+            TextView tv = text(up ? "▲" : "▼", 15, color);
+            tv.setGravity(Gravity.CENTER);
+            arrow = tv;
         }
         arrow.setContentDescription(up ? "Move up" : "Move down");
-        arrow.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+        arrow.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
         if (action != null) {
-            arrow.setBackground(ripple());
+            arrow.setBackground(UiKit.ripple(this));
             arrow.setOnClickListener(view -> action.run());
         }
         return arrow;
     }
 
-    private View restartBar() {
+    private View buildRestartBar() {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(10), dp(12), dp(10));
-        restartMessage = text(Strings.t("Restart the app to apply your changes"), 14, TEXT);
-        row.addView(restartMessage,
-            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        restartButton = text(Strings.t("Restart"), 15, TEXT);
-        restartButton.setTypeface(Typeface.DEFAULT_BOLD);
-        restartButton.setPadding(dp(18), dp(8), dp(18), dp(8));
-        restartButton.setOnClickListener(view -> restartApp());
+        row.setPadding(dp(16), dp(10), dp(14), dp(10));
+        restartMessage = text(Strings.t("Restart the app to apply your changes"), 13, UiKit.TEXT);
+        row.addView(restartMessage, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        restartButton = UiKit.cta(this, Strings.t("Restart"), Accent.current());
+        restartButton.setOnClickListener(v -> restartApp());
         row.addView(restartButton);
         return row;
     }
 
-    private LinearLayout toolbar(String titleText) {
+    private LinearLayout buildToolbar() {
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setPadding(dp(14), dp(10), dp(14), dp(10));
 
-        LinearLayout content = new LinearLayout(this);
-        content.setGravity(Gravity.CENTER_VERTICAL);
-        content.setMinimumHeight(dp(56));
+        toolbar.addView(UiKit.backButton(this, () -> { if (!goBack()) close(); }));
 
-        View back = backButton();
-        back.setOnClickListener(view -> {
-            if (!goBack()) close();
-        });
-        content.addView(back, new LinearLayout.LayoutParams(dp(page == null ? 48 : 56), dp(56)));
+        LinearLayout titleStack = new LinearLayout(this);
+        titleStack.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout titleLine = new LinearLayout(this);
+        titleLine.setOrientation(LinearLayout.HORIZONTAL);
+        titleLine.setGravity(Gravity.CENTER_VERTICAL);
 
-        titleView = text(titleText, 20, TEXT);
+        sparkleWrap = new LinearLayout(this);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sp.setMarginEnd(dp(6));
+        titleLine.addView(sparkleWrap, sp);
+
+        titleView = text(TITLE, 17, UiKit.TEXT);
         titleView.setTypeface(Typeface.DEFAULT_BOLD);
-        if (page == null) glow(titleView);
-        content.addView(titleView);
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
+        titleLine.addView(titleView);
+        titleStack.addView(titleLine);
 
-        toolbar.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT));
+        subtitleView = text("", 11.5f, UiKit.MUTED);
+        subtitleView.setPadding(0, dp(1), 0, 0);
+        titleStack.addView(subtitleView);
+
+        LinearLayout.LayoutParams tsp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tsp.setMarginStart(dp(12));
+        toolbar.addView(titleStack, tsp);
+
+        langPill = text("EN", 12, UiKit.TEXT);
+        langPill.setTypeface(Typeface.DEFAULT_BOLD);
+        langPill.setPadding(dp(11), dp(7), dp(11), dp(7));
+        langPill.setOnClickListener(v -> pickLanguage());
+        toolbar.addView(langPill);
         return toolbar;
     }
 
-    /** The main title glows in the accent colour, softly pulsing. */
-    private void glow(TextView title) {
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        // Room around the text so the glow isn't cut off at the view's edges.
-        title.setPadding(dp(12), dp(12), dp(24), dp(12));
-        float low = dp(3), high = dp(13);
-        title.setShadowLayer(high, 0, 0, 0xFF000000 | (Accent.current() & 0xFFFFFF));
-        glow = ValueAnimator.ofFloat(0f, 1f);
-        glow.setDuration(1600);
-        glow.setRepeatMode(ValueAnimator.REVERSE);
-        glow.setRepeatCount(ValueAnimator.INFINITE);
-        glow.setInterpolator(new AccelerateDecelerateInterpolator());
-        glow.addUpdateListener(animation -> {
-            float amount = (float) animation.getAnimatedValue();
-            int alpha = Math.round(150 + 105 * amount);
-            title.setShadowLayer(low + (high - low) * amount, 0, 0, (alpha << 24) | (accent & 0xFFFFFF));
-        });
-        glow.start();
-    }
-
-    private View backButton() {
-        View icon = icon("glyph_arrow_chevron_left", TEXT);
-        if (icon instanceof ImageView) {
-            ((ImageView) icon).setScaleType(ImageView.ScaleType.CENTER);
-            icon.setContentDescription("Back");
-            icon.setBackground(ripple());
-            return icon;
-        }
-        TextView text = text("‹", 28, TEXT);
-        text.setGravity(Gravity.CENTER);
-        text.setContentDescription("Back");
-        return text;
-    }
-
-    /** One of the app's own glyphs, tinted; null if the app doesn't have it. */
-    private ImageView icon(String name, int tint) {
-        int id = Utils.resourceId(name, "drawable");
-        if (id == 0) return null;
-        try {
-            Drawable drawable = getDrawable(id);
-            if (drawable == null) return null;
-            drawable = drawable.mutate();
-            drawable.setTint(tint);
-            ImageView image = new ImageView(this);
-            image.setImageDrawable(drawable);
-            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            return image;
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    private LinearLayout card() {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(cardColor);
-        shape.setCornerRadius(dp(14));
-        card.setBackground(shape);
-        card.setClipToOutline(true);
-        return card;
-    }
-
-    private LinearLayout.LayoutParams cardParams() {
-        return cardParams(0);
-    }
+    private LinearLayout card() { return UiKit.card(this); }
+    private LinearLayout.LayoutParams cardParams() { return cardParams(0); }
 
     private LinearLayout.LayoutParams cardParams(int topDp) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.setMargins(dp(12), dp(topDp), dp(12), 0);
+        LinearLayout.LayoutParams params = matchWrap();
+        params.setMargins(dp(16), dp(topDp), dp(16), 0);
         return params;
     }
 
-    private Drawable ripple() {
-        return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null, new ColorDrawable(Color.WHITE));
+    private static LinearLayout.LayoutParams matchWrap() {
+        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
     private TextView header(String value) {
-        TextView header = text(Strings.t(value), 14, accent);
+        TextView header = text(Strings.t(value), 12.5f, UiKit.MUTED);
         header.setTypeface(Typeface.DEFAULT_BOLD);
-        header.setPadding(dp(28), dp(22), dp(16), dp(8));
+        header.setPadding(dp(20), dp(22), dp(20), dp(8));
         return header;
     }
 
     private View divider(int startDp) {
         View divider = new View(this);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1) / 2));
+            ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
         params.setMarginStart(dp(startDp));
         divider.setLayoutParams(params);
-        divider.setBackgroundColor(lineColor);
+        divider.setBackgroundColor(UiKit.LINE);
         return divider;
     }
 
     private TextView caption(String value) {
-        TextView caption = text(Strings.t(value), 13, TEXT_SECONDARY);
-        caption.setPadding(dp(28), dp(14), dp(28), dp(4));
+        TextView caption = text(Strings.t(value), 12, UiKit.MUTED);
+        caption.setPadding(dp(18), dp(10), dp(18), dp(4));
         return caption;
     }
 
-    private TextView text(String value, int sp, int color) {
-        TextView text = new TextView(this);
-        text.setText(value);
-        text.setTextColor(color);
-        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
-        return text;
+    private TextView text(String value, float sp, int color) {
+        return UiKit.text(this, value, sp, color);
     }
 
     private int dp(float value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
+        return UiKit.dp(this, value);
     }
 }
