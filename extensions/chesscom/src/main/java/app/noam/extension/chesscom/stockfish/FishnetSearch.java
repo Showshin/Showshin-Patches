@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 import app.noam.extension.chesscom.lichesspuzzle.San;
 
@@ -60,9 +61,12 @@ public final class FishnetSearch {
             total += chunk.length;
         }
 
-        Engine.Result[] results = new Engine.Result[last + 1];
+        AtomicReferenceArray<Engine.Result> results = new AtomicReferenceArray<>(last + 1);
         AtomicInteger next = new AtomicInteger(), searched = new AtomicInteger();
         AtomicBoolean stop = new AtomicBoolean();
+        // On phone reviews, prefetch opening plies from Lichess Cloud Eval sequentially while
+        // Stockfish workers search backwards from the end; stops on first miss with zero delay.
+        Thread cloud = !remote ? CloudEval.startPrefetch(fens, Math.max(1, lines), results, stop) : null;
         // Standard has enough positions to benefit from overlapping shorter searches. Fast and
         // the deeper presets keep a single process to avoid extra startup or competing searches.
         NetEngine firstRemote = remote ? new NetEngine(chunks.size() >= 4 && nodesPerMove == 300_000) : null;
@@ -109,13 +113,14 @@ public final class FishnetSearch {
                         for (int k = 0; k < chunk.length && !stop.get(); k++) {
                             int ply = chunk[k];
                             Engine.Result result = known == null ? finished(fens[ply]) : known[k];
+                            if (result == null && !batch) result = results.get(ply);
                             if (result == null) {
                                 result = batch ? bridge.nextReviewResult(fens[ply], lineCount)
                                     : engine.analyseGame(startFen, moves != null ? moves.subList(0, ply) : null,
                                         fens[ply], 0, nodes, lineCount);
                                 if (!result.valid()) return;
                             }
-                            if (k > 0) results[ply] = result;
+                            if (k > 0) results.compareAndSet(ply, null, result);
                             searched.incrementAndGet();
                         }
                     }
@@ -136,19 +141,25 @@ public final class FishnetSearch {
             }
         } catch (Throwable stopped) {
             stop.set(true);
+            if (cloud != null) cloud.interrupt();
             for (Thread worker : workers) worker.interrupt();
             for (Thread worker : workers) worker.join();
             throw stopped;
         }
-        for (Engine.Result result : results) {
+        stop.set(true);
+        if (cloud != null) cloud.interrupt();
+        Engine.Result[] out = new Engine.Result[last + 1];
+        for (int i = 0; i <= last; i++) {
+            Engine.Result result = results.get(i);
             if (result == null) {
                 throw new IOException(remote
                     ? "The computer's Stockfish did not answer: check the address, the token and that sf-bridge is running"
                     : "Stockfish could not analyse the game");
             }
+            out[i] = result;
         }
         progress.searched(1f);
-        return results;
+        return out;
     }
 
     /**

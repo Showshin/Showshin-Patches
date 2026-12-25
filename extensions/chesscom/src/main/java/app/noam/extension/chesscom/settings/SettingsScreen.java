@@ -1342,7 +1342,7 @@ public final class SettingsScreen extends ContextWrapper {
             brand.setPadding(0, dp(14), 0, dp(4));
             hero.addView(brand);
 
-            TextView meta = text("v1.18.4 · Chess.com " + appVersion(), 13, accent);
+            TextView meta = text("v1.18.5 · Chess.com " + appVersion(), 13, accent);
             meta.setTypeface(Typeface.DEFAULT_BOLD);
             meta.setGravity(Gravity.CENTER);
             hero.addView(meta);

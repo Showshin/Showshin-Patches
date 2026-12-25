@@ -1,3 +1,9 @@
+# [1.18.5](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.5) (2026-12-25)
+
+### Performance
+
+* **Lichess Cloud Eval opening accelerator:** Local Stockfish phone reviews now sequentially prefetch opening plies (up to 20 plies) from Lichess Cloud Eval in parallel while Stockfish searches backwards from the end of the game. Stops immediately on the first 404, network error, or 429 (with a 65s global cooldown), normalizing Chess960 castling UCI and adding zero offline latency.
+
 # [1.18.4](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.4) (2026-12-25)
 
 ### Changes
