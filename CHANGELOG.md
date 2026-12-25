@@ -1,3 +1,10 @@
+# [1.18.2](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.2) (2026-12-25)
+
+### Improvements
+
+* **Showshin Welcome screen:** redesigned the first-run onboarding with a centered Showshin's Patches hero, version badge, localized feature highlights card, and an inline live Language picker right on Step 1.
+* **Disable telemetry:** added `firebase_analytics_collection_enabled=false` alongside `firebase_analytics_collection_deactivated=true` in the manifest to suppress GMS `AppMeasurementDynamiteService` startup hooks.
+
 # [1.18.1](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.1) (2026-12-25)
 
 ### Performance

@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-25T06:33:00",
-  "description": "Showshin's Patches 1.18.1: 5-10x faster Lichess puzzle pack downloads/imports (compiled SQLiteStatement, WAL, 64KB buffers, background priority) for Chess.com 4.10.40+.",
-  "download_url": "https://github.com/Showshin/Showshin-Patches/releases/download/v1.18.1/patches-1.18.1.mpp",
+  "created_at": "2026-12-25T06:38:00",
+  "description": "Showshin's Patches 1.18.2: redesigned Showshin Welcome screen with live language switcher & feature summary, stricter Firebase Analytics opt-out, and 5-10x faster Lichess puzzle imports for Chess.com 4.10.40+.",
+  "download_url": "https://github.com/Showshin/Showshin-Patches/releases/download/v1.18.2/patches-1.18.2.mpp",
   "signature_download_url": "",
-  "version": "1.18.1"
+  "version": "1.18.2"
 }

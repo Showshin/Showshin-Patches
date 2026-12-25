@@ -19,6 +19,7 @@ private const val TELEMETRY = "${Constants.EXTENSION_PACKAGE}/misc/Telemetry;"
 private const val ANDROID_NAMESPACE = "http://schemas.android.com/apk/res/android"
 
 private val MANIFEST_OPT_OUTS = linkedMapOf(
+    "firebase_analytics_collection_enabled" to "false",
     "firebase_analytics_collection_deactivated" to "true",
     "firebase_performance_collection_enabled" to "false",
     "firebase_crashlytics_collection_enabled" to "false",

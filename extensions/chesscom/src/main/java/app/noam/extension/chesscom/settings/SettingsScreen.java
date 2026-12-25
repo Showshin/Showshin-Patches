@@ -1327,45 +1327,76 @@ public final class SettingsScreen extends ContextWrapper {
         String step = steps.get(welcomeStep);
         if (steps.size() > 1) list.addView(stepDots(steps.size(), welcomeStep));
         if (WELCOME_THANKS.equals(step)) {
+            LinearLayout hero = new LinearLayout(this);
+            hero.setOrientation(LinearLayout.VERTICAL);
+            hero.setGravity(Gravity.CENTER_HORIZONTAL);
+            hero.setPadding(dp(24), dp(20), dp(24), dp(8));
             try {
                 ImageView appIcon = new ImageView(this);
                 appIcon.setImageDrawable(getPackageManager().getApplicationIcon(getApplicationInfo()));
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(72), dp(72));
-                params.setMargins(dp(28), dp(24), 0, 0);
-                list.addView(appIcon, params);
+                hero.addView(appIcon, new LinearLayout.LayoutParams(dp(68), dp(68)));
             } catch (Throwable ignored) {
                 // No icon to show.
             }
-            list.addView(headline("Thanks for patching!"));
-            list.addView(lead("Showshin's Patches is ready. Everything it adds is in More → Showshin's Patches, "
-                + "where each part can be turned on or off and set up."));
-            if (steps.size() > 1) list.addView(lead("First, a couple of quick choices."));
+            TextView brand = text(TITLE, 26, TEXT);
+            brand.setTypeface(Typeface.DEFAULT_BOLD);
+            brand.setGravity(Gravity.CENTER);
+            brand.setPadding(0, dp(14), 0, dp(4));
+            hero.addView(brand);
+
+            TextView meta = text("v1.18.2 · Chess.com " + appVersion(), 13, accent);
+            meta.setTypeface(Typeface.DEFAULT_BOLD);
+            meta.setGravity(Gravity.CENTER);
+            hero.addView(meta);
+
+            TextView tagline = text(
+                Strings.t("Unlocked, faster, and localized — configure everything in More → Showshin's Patches."),
+                14, TEXT_SECONDARY);
+            tagline.setGravity(Gravity.CENTER);
+            tagline.setPadding(0, dp(10), 0, dp(8));
+            hero.addView(tagline);
+            list.addView(hero);
+
+            LinearLayout highlights = card();
+            list.addView(highlights, cardParams());
+            highlights.addView(welcomeHighlightRow("glyph_board_analysis",
+                "Unlimited Game Review", "Stockfish 19 · PC · Lichess · Chessigma"));
+            highlights.addView(divider(52));
+            highlights.addView(welcomeHighlightRow("glyph_game_type_puzzle",
+                "Lichess Puzzles", "Offline packs · Fast import · Local rating"));
+            highlights.addView(divider(52));
+            highlights.addView(welcomeHighlightRow("glyph_board_simple_brush",
+                "Themes, AMOLED & Tools", "All themes · Arrows · Disable FLAG_SECURE"));
+            highlights.addView(divider(52));
+            highlights.addView(welcomeHighlightRow("glyph_circle_block_megaphone",
+                "No Ads & Privacy", "Ad-free · Telemetry blocked · Fair Play"));
+
+            list.addView(header("Language"));
+            LinearLayout langCard = card();
+            list.addView(langCard, cardParams());
+            langCard.addView(actionRow("Language", Strings.currentLabel(), this::pickLanguage));
         } else if (WELCOME_REVIEWS.equals(step)) {
-            // What these screens show is what is used, so the Lichess method is set from the start.
             if (GameReview.lichessMethod() == null) GameReview.setLichessMethod(GameReview.LICHESS_SERVERS);
-            list.addView(headline("Game reviews"));
+            list.addView(headline(Strings.t("Game reviews")));
             boolean localReview = Features.stockfishPatched();
             boolean computerReview = GameReview.computerReview();
             if (localReview || computerReview) {
-                list.addView(lead("Game Review asks who reviews each game: chess.com"
-                    + (localReview ? ", Local Stockfish on this phone (offline)" : "")
-                    + (computerReview ? ", Stockfish on your computer" : "")
-                    + " or Lichess (online). The engines and Lichess judge moves the Lichess way."));
+                list.addView(lead(Strings.t(
+                    "Choose Chess.com, offline Stockfish 19 on your phone, Stockfish on your PC, Lichess, or Chessigma for any finished game.")));
                 if (localReview) reviewDepthChoice();
             } else {
-                list.addView(lead("Game Review asks who reviews each game: chess.com or Lichess (online). Lichess's "
-                    + "reviews show in chess.com's own screen, with Lichess's marks."));
+                list.addView(lead(Strings.t(
+                    "Choose Chess.com, Lichess, or Chessigma for any finished game.")));
             }
             lichessMethodChoice();
-            list.addView(caption("You can change these any time in More → Showshin's Patches → Game Review."));
+            list.addView(caption(Strings.t("You can change these any time in More → Showshin's Patches → Game Review.")));
         } else {
-            list.addView(headline("Lichess puzzles"));
-            list.addView(lead("Puzzles from Lichess are solved offline in chess.com's own puzzle screen, with "
-                + "a rating worked out on this phone. Download some now? You can also skip this."));
+            list.addView(headline(Strings.t("Lichess puzzles")));
+            list.addView(lead(Strings.t(
+                "Puzzles from Lichess play offline in Chess.com's own puzzle screen with a local rating. Download a pack now or skip for later.")));
             list.addView(header("Offline puzzles"));
             list.addView(offlinePuzzles(), cardParams());
-            list.addView(caption("You can download more or delete them any time in More → Showshin's "
-                + "Patches → Lichess Puzzles."));
+            list.addView(caption(Strings.t("You can download more or delete them any time in More → Showshin's Patches → Lichess Puzzles.")));
         }
         boolean last = welcomeStep == steps.size() - 1;
         welcomeButton.setText(Strings.t(last ? "Done" : "Next"));
@@ -1377,6 +1408,19 @@ public final class SettingsScreen extends ContextWrapper {
                 render();
             }
         });
+    }
+
+    private View welcomeHighlightRow(String iconName, String titleText, String detailText) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(12), dp(16), dp(12));
+        View glyph = icon(iconName, accent);
+        if (glyph != null) row.addView(glyph, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMarginStart(glyph != null ? dp(14) : 0);
+        row.addView(texts(titleText, detailText), lp);
+        return row;
     }
 
     /** Where the welcome screens are: a dot for each, the current one in the accent colour. */
