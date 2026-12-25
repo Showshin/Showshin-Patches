@@ -2,6 +2,24 @@ package app.noam.extension.chesscom.gamereview;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -13,12 +31,12 @@ import app.noam.extension.chesscom.Features;
 import app.noam.extension.chesscom.Utils;
 import app.noam.extension.chesscom.settings.Strings;
 import app.noam.extension.chesscom.stockfish.BridgeSettings;
+import app.noam.extension.chesscom.theme.Amoled;
 
 /**
  * Game Review asks who reviews the game: chess.com's servers, Stockfish on the phone, Stockfish on
- * the user's own computer (over the local network, sf-bridge), or Lichess's servers (every one of ours
- * marks moves the Lichess way). The app's navigation call is held back while the chooser is open
- * and replayed once a reviewer is picked.
+ * the user's own computer (over the local network, sf-bridge), Lichess, or Chessigma. The app's
+ * navigation call is held back while the chooser is open and replayed once a reviewer is picked.
  */
 public final class ReviewChooser {
     /**
@@ -45,6 +63,26 @@ public final class ReviewChooser {
         }
     }
 
+    private static String badge(GameReview.Mode mode) {
+        switch (mode) {
+            case CHESSCOM: return "Server";
+            case STOCKFISH: return "Offline";
+            case LAPTOP: return "Wi-Fi";
+            case CHESSIGMA: return "Web";
+            default: return "Online";
+        }
+    }
+
+    private static int accentColor(GameReview.Mode mode) {
+        switch (mode) {
+            case CHESSCOM: return 0xFF81B64C;
+            case STOCKFISH: return 0xFF56B4E9;
+            case LAPTOP: return 0xFFA78BFA;
+            case CHESSIGMA: return 0xFFF59E0B;
+            default: return 0xFFFFFFFF;
+        }
+    }
+
     /** Opening a review can take two navigations (a dialog, then the screen); one choice covers both. */
     private static final long CHOICE_MS = 5_000;
 
@@ -67,29 +105,205 @@ public final class ReviewChooser {
         if (activity == null || method == null) return false;
 
         GameReview.Mode[] modes = modes();
-        String[] options = new String[modes.length];
-        for (int i = 0; i < modes.length; i++) options[i] = title(modes[i]);
         AlertDialog dialog = new AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(Strings.t("Game Review"))
-            .setItems(options, (shown, which) -> {
-                GameReview.Mode picked = modes[which];
-                if (picked == GameReview.Mode.LICHESS) {
-                    if (GameReview.lichessMethod() == null) {
-                        GameReview.askLichessMethod(activity, () -> lichess(activity, method, first, second, third));
-                    } else {
-                        lichess(activity, method, first, second, third);
-                    }
-                } else if (picked == GameReview.Mode.CHESSIGMA) {
-                    chessigma(activity, second, third);
-                } else if (picked == GameReview.Mode.LAPTOP && !BridgeSettings.configured()) {
-                    askComputer(activity);
-                } else {
-                    review(picked, method, first, second, third);
-                }
-            })
             .create();
+        dialog.setView(buildSheet(activity, modes, picked -> {
+            dialog.dismiss();
+            if (picked == GameReview.Mode.LICHESS) {
+                if (GameReview.lichessMethod() == null) {
+                    GameReview.askLichessMethod(activity, () -> lichess(activity, method, first, second, third));
+                } else {
+                    lichess(activity, method, first, second, third);
+                }
+            } else if (picked == GameReview.Mode.CHESSIGMA) {
+                chessigma(activity, second, third);
+            } else if (picked == GameReview.Mode.LAPTOP && !BridgeSettings.configured()) {
+                askComputer(activity);
+            } else {
+                review(picked, method, first, second, third);
+            }
+        }));
         dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         return true;
+    }
+
+    private interface OnPick {
+        void onPick(GameReview.Mode mode);
+    }
+
+    private static View buildSheet(Context context, GameReview.Mode[] modes, OnPick onPick) {
+        boolean amoled = Amoled.enabled();
+        int bg = amoled ? 0xFF141414 : 0xFF262421;
+        int line = amoled ? 0xFF262626 : 0xFF3C3A37;
+
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bgShape = new GradientDrawable();
+        bgShape.setColor(bg);
+        bgShape.setCornerRadius(Utils.dp(18));
+        bgShape.setStroke(Math.max(1, Utils.dp(1)), line);
+        card.setBackground(bgShape);
+        card.setClipToOutline(true);
+        card.setPadding(0, Utils.dp(16), 0, Utils.dp(8));
+
+        TextView header = new TextView(context);
+        header.setText(Strings.t("Game Review"));
+        header.setTextColor(0xFFFFFFFF);
+        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        header.setTypeface(Typeface.DEFAULT_BOLD);
+        header.setPadding(Utils.dp(20), Utils.dp(2), Utils.dp(20), Utils.dp(12));
+        card.addView(header);
+
+        for (int i = 0; i < modes.length; i++) {
+            if (i > 0) {
+                View divider = new View(context);
+                divider.setBackgroundColor(line);
+                LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Utils.dp(1) / 2));
+                dp.setMarginStart(Utils.dp(72));
+                card.addView(divider, dp);
+            }
+            card.addView(buildRow(context, modes[i], onPick));
+        }
+        return card;
+    }
+
+    private static View buildRow(Context context, GameReview.Mode mode, OnPick onPick) {
+        int color = accentColor(mode);
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Utils.dp(16), Utils.dp(11), Utils.dp(16), Utils.dp(11));
+        row.setMinimumHeight(Utils.dp(58));
+        row.setBackground(new RippleDrawable(
+            ColorStateList.valueOf(0x33FFFFFF), null, new ColorDrawable(Color.WHITE)));
+
+        View icon = new ModeIconView(context, mode, color);
+        row.addView(icon, new LinearLayout.LayoutParams(Utils.dp(40), Utils.dp(40)));
+
+        LinearLayout labels = new LinearLayout(context);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        TextView name = new TextView(context);
+        name.setText(title(mode));
+        name.setTextColor(0xFFFFFFFF);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        labels.addView(name);
+
+        TextView sub = new TextView(context);
+        sub.setText(badge(mode));
+        sub.setTextColor(0xFFB4B2B0);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        labels.addView(sub);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMarginStart(Utils.dp(14));
+        row.addView(labels, lp);
+
+        TextView chevron = new TextView(context);
+        chevron.setText("›");
+        chevron.setTextColor(0xFF7D7B78);
+        chevron.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        row.addView(chevron);
+
+        row.setOnClickListener(v -> onPick.onPick(mode));
+        return row;
+    }
+
+    /** Crisp vector-drawn icon badge per reviewer (works without extra APK resources / root mount). */
+    private static final class ModeIconView extends View {
+        private final GameReview.Mode mode;
+        private final int color;
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final RectF rect = new RectF();
+
+        ModeIconView(Context context, GameReview.Mode mode, int color) {
+            super(context);
+            this.mode = mode;
+            this.color = color;
+            fill.setStyle(Paint.Style.FILL);
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeCap(Paint.Cap.ROUND);
+            stroke.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth(), h = getHeight();
+            float s = Math.min(w, h);
+            // Soft tinted rounded badge background
+            fill.setColor((color & 0x00FFFFFF) | 0x26000000);
+            rect.set(0, 0, w, h);
+            canvas.drawRoundRect(rect, s * 0.28f, s * 0.28f, fill);
+
+            fill.setColor(color);
+            stroke.setColor(color);
+            stroke.setStrokeWidth(s * 0.068f);
+            path.reset();
+
+            switch (mode) {
+                case CHESSCOM: {
+                    // Classic Chess.com pawn silhouette
+                    canvas.drawCircle(w * 0.50f, h * 0.30f, s * 0.125f, fill);
+                    rect.set(w * 0.35f, h * 0.43f, w * 0.65f, h * 0.49f);
+                    canvas.drawRoundRect(rect, s * 0.03f, s * 0.03f, fill);
+                    path.moveTo(w * 0.41f, h * 0.49f);
+                    path.lineTo(w * 0.59f, h * 0.49f);
+                    path.lineTo(w * 0.66f, h * 0.72f);
+                    path.lineTo(w * 0.34f, h * 0.72f);
+                    path.close();
+                    canvas.drawPath(path, fill);
+                    rect.set(w * 0.27f, h * 0.72f, w * 0.73f, h * 0.80f);
+                    canvas.drawRoundRect(rect, s * 0.04f, s * 0.04f, fill);
+                    break;
+                }
+                case STOCKFISH: {
+                    // Smartphone outline
+                    rect.set(w * 0.33f, h * 0.20f, w * 0.67f, h * 0.80f);
+                    canvas.drawRoundRect(rect, s * 0.07f, s * 0.07f, stroke);
+                    canvas.drawLine(w * 0.45f, h * 0.71f, w * 0.55f, h * 0.71f, stroke);
+                    break;
+                }
+                case LAPTOP: {
+                    // Computer / monitor outline
+                    rect.set(w * 0.21f, h * 0.24f, w * 0.79f, h * 0.63f);
+                    canvas.drawRoundRect(rect, s * 0.06f, s * 0.06f, stroke);
+                    canvas.drawLine(w * 0.50f, h * 0.63f, w * 0.50f, h * 0.76f, stroke);
+                    canvas.drawLine(w * 0.34f, h * 0.76f, w * 0.66f, h * 0.76f, stroke);
+                    break;
+                }
+                case CHESSIGMA: {
+                    // Bold Sigma (Σ) mark
+                    path.moveTo(w * 0.68f, h * 0.27f);
+                    path.lineTo(w * 0.32f, h * 0.27f);
+                    path.lineTo(w * 0.54f, h * 0.50f);
+                    path.lineTo(w * 0.32f, h * 0.73f);
+                    path.lineTo(w * 0.68f, h * 0.73f);
+                    stroke.setStrokeWidth(s * 0.085f);
+                    canvas.drawPath(path, stroke);
+                    break;
+                }
+                default: {
+                    // Lichess-style minimal knight silhouette
+                    path.moveTo(w * 0.31f, h * 0.76f);
+                    path.lineTo(w * 0.69f, h * 0.76f);
+                    path.lineTo(w * 0.65f, h * 0.54f);
+                    path.quadTo(w * 0.67f, h * 0.30f, w * 0.46f, h * 0.22f);
+                    path.lineTo(w * 0.42f, h * 0.30f);
+                    path.lineTo(w * 0.28f, h * 0.44f);
+                    path.lineTo(w * 0.34f, h * 0.51f);
+                    path.lineTo(w * 0.47f, h * 0.46f);
+                    path.quadTo(w * 0.44f, h * 0.59f, w * 0.31f, h * 0.76f);
+                    path.close();
+                    canvas.drawPath(path, fill);
+                    break;
+                }
+            }
+        }
     }
 
     private static void review(GameReview.Mode mode, Method method, Object first, Object second, Object third) {
