@@ -13,8 +13,6 @@ import android.widget.FrameLayout;
 
 import androidx.annotation.RequiresApi;
 
-import app.noam.extension.chesscom.theme.Amoled;
-
 /**
  * Lichess's own login page, shown once so Lichess reviews can use the user's Lichess account. A
  * plain view tree, so a root mount can show it in a dialog: the activity that declares it in the
@@ -28,7 +26,7 @@ final class LichessLoginScreen extends ContextWrapper {
 
     LichessLoginScreen(Context base) {
         super(base);
-        background = Amoled.enabled() ? 0xFF000000 : 0xFF161512;
+        background = 0xFF161512;
     }
 
     /** The page's background, for the host's status and navigation bars. */

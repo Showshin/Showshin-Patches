@@ -34,7 +34,6 @@ import app.noam.extension.chesscom.Features;
 import app.noam.extension.chesscom.Utils;
 import app.noam.extension.chesscom.settings.Strings;
 import app.noam.extension.chesscom.stockfish.BridgeSettings;
-import app.noam.extension.chesscom.theme.Amoled;
 
 /**
  * Game Review asks who reviews the game: chess.com's servers, Stockfish on the phone, Stockfish on
@@ -137,9 +136,8 @@ public final class ReviewChooser {
     }
 
     private static View buildSheet(Context context, GameReview.Mode[] modes, OnPick onPick) {
-        boolean amoled = Amoled.enabled();
-        int bg = amoled ? 0xFF121212 : 0xFF24221F;
-        int tileBg = amoled ? 0xFF1D1D1D : 0xFF302D2A;
+        int bg = 0xFF24221F;
+        int tileBg = 0xFF302D2A;
 
         LinearLayout sheet = new LinearLayout(context);
         sheet.setOrientation(LinearLayout.VERTICAL);

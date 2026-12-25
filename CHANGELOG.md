@@ -1,3 +1,10 @@
+# [1.18.4](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.4) (2026-12-25)
+
+### Changes
+
+* **Removed AMOLED black patch:** dropped `AMOLED black` to keep Chess.com's native dark theme clean and avoid theme-switch overhead (29 patches total).
+* **Bundle name:** renamed display name cleanly to **Showshin's Patches**.
+
 # [1.18.3](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.3) (2026-12-25)
 
 ### Performance

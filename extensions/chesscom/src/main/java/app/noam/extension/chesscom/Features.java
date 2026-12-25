@@ -17,7 +17,6 @@ public final class Features {
     public static final String ARROWS = "arrows";
     public static final String ARROWS_REVIEWS = "arrows_reviews";
     public static final String BOARD_COLORS = "board_colors";
-    public static final String AMOLED = "amoled";
     public static final String ACCENT = "accent";
     public static final String THEME_UNLOCK = "theme_unlock";
     public static final String NO_ADS = "no_ads";
@@ -100,9 +99,6 @@ public final class Features {
         new Feature(ARROWS_REVIEWS, "Board", "glyph_board_analysis", "Arrows in reviews",
             "In Game Review and analysis.",
             null, Features::arrowsReviewsPatched),
-        new Feature(AMOLED, "Look", "glyph_circle_fill_contrast", "AMOLED black",
-            "Pure black instead of dark grey.",
-            null, Features::amoledPatched),
         new Feature(ACCENT, "Look", "glyph_element_droplet", "Accent color",
             "In place of chess.com's green.",
             PAGE_ACCENT, Features::accentPatched),
@@ -183,7 +179,6 @@ public final class Features {
     public static boolean arrowsPatched() { return false; }
     public static boolean arrowsReviewsPatched() { return false; }
     public static boolean boardColorsPatched() { return false; }
-    public static boolean amoledPatched() { return false; }
     public static boolean accentPatched() { return false; }
     public static boolean themeUnlockPatched() { return false; }
     public static boolean noAdsPatched() { return false; }

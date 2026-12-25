@@ -70,7 +70,6 @@ import app.noam.extension.chesscom.stockfish.BridgeDiscovery;
 import app.noam.extension.chesscom.stockfish.BridgeSettings;
 import app.noam.extension.chesscom.stockfish.NetEngine;
 import app.noam.extension.chesscom.theme.Accent;
-import app.noam.extension.chesscom.theme.Amoled;
 
 /**
  * The Showshin's Patches screens, built in code in chess.com's dark settings style. Features with
@@ -241,10 +240,9 @@ public final class SettingsScreen extends ContextWrapper {
 
     private void render() {
         if (list == null) return;
-        boolean amoled = Amoled.enabled();
-        backgroundColor = amoled ? 0xFF000000 : 0xFF262421;
-        cardColor = amoled ? 0xFF161616 : 0xFF312E2B;
-        lineColor = amoled ? 0xFF262626 : 0xFF3C3A37;
+        backgroundColor = 0xFF262421;
+        cardColor = 0xFF312E2B;
+        lineColor = 0xFF3C3A37;
         accent = Accent.current();
         root.setBackgroundColor(backgroundColor);
         bar.setBackgroundColor(backgroundColor);
@@ -343,22 +341,6 @@ public final class SettingsScreen extends ContextWrapper {
     private void restartNeeded() {
         restartPending = true;
         render();
-    }
-
-    /** Applies AMOLED black live without killing the process (keeps RAM caches, OkHttp & JIT warm). */
-    private void applyAmoledLive() {
-        render();
-        Activity current = activity();
-        for (Activity live : Utils.liveActivities()) {
-            if (live == null || live == current || live.isFinishing()) continue;
-            try {
-                live.runOnUiThread(() -> {
-                    if (!live.isFinishing()) live.recreate();
-                });
-            } catch (Throwable ignored) {
-                // Activity already closing.
-            }
-        }
     }
 
     /** Starts the app afresh, as Settings would after a force stop. */
@@ -861,7 +843,7 @@ public final class SettingsScreen extends ContextWrapper {
         }
         input.setPadding(dp(12), dp(10), dp(12), dp(10));
         GradientDrawable box = new GradientDrawable();
-        box.setColor(Amoled.enabled() ? 0xFF0A0A0A : 0xFF262421);
+        box.setColor(0xFF262421);
         box.setCornerRadius(dp(10));
         box.setStroke(Math.max(1, dp(1)), lineColor);
         input.setBackground(box);
@@ -1360,7 +1342,7 @@ public final class SettingsScreen extends ContextWrapper {
             brand.setPadding(0, dp(14), 0, dp(4));
             hero.addView(brand);
 
-            TextView meta = text("v1.18.3 · Chess.com " + appVersion(), 13, accent);
+            TextView meta = text("v1.18.4 · Chess.com " + appVersion(), 13, accent);
             meta.setTypeface(Typeface.DEFAULT_BOLD);
             meta.setGravity(Gravity.CENTER);
             hero.addView(meta);
@@ -1382,7 +1364,7 @@ public final class SettingsScreen extends ContextWrapper {
                 "Lichess Puzzles", "Offline packs · Fast import · Local rating"));
             highlights.addView(divider(52));
             highlights.addView(welcomeHighlightRow("glyph_board_simple_brush",
-                "Themes, AMOLED & Tools", "All themes · Arrows · Disable FLAG_SECURE"));
+                "Themes, Board & Tools", "All themes · Arrows · Disable FLAG_SECURE"));
             highlights.addView(divider(52));
             highlights.addView(welcomeHighlightRow("glyph_circle_block_megaphone",
                 "No Ads & Privacy", "Ad-free · Telemetry blocked · Fair Play"));
@@ -1763,11 +1745,7 @@ public final class SettingsScreen extends ContextWrapper {
         Switch toggle = toggle(Features.isEnabled(feature.id), checked -> {
             Features.setEnabled(feature.id, checked);
             if (Features.DISABLE_FLAG_SECURE.equals(feature.id) && checked) FlagSecure.applyAll();
-            if (Features.AMOLED.equals(feature.id)) {
-                applyAmoledLive();
-            } else if (NEED_RESTART.contains(feature.id)) {
-                restartNeeded();
-            }
+            if (NEED_RESTART.contains(feature.id)) restartNeeded();
         });
         if (feature.page != null) {
             View separator = new View(this);

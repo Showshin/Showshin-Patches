@@ -2,7 +2,6 @@ package app.noam.extension.chesscom.theme;
 
 import android.app.Activity;
 import android.content.res.ColorStateList;
-import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -16,26 +15,23 @@ import android.widget.TextView;
 import app.noam.extension.chesscom.Utils;
 
 /**
- * The older (View-based) screens: their colours come from fixed resources, so AMOLED and the
- * accent colour are applied to the views themselves, every time a screen lays out new views.
+ * The older (View-based) screens: their accent greens come from fixed resources, so the custom
+ * accent colour is applied to the views themselves as they lay out.
  */
 public final class Recolor {
     private Recolor() {}
 
     /** Called for every activity of the app as it is created. */
     public static void onActivityCreated(Activity activity) {
-        boolean amoled = Amoled.enabled();
-        boolean accent = Accent.enabled();
-        if (!amoled && !accent) return;
+        if (!Accent.enabled()) return;
         try {
             Window window = activity.getWindow();
             if (window == null) return;
-            if (amoled) window.setBackgroundDrawable(new ColorDrawable(Color.BLACK));
             View decor = window.getDecorView();
             final boolean[] pending = {false};
             final Runnable pass = () -> {
                 pending[0] = false;
-                recolor(decor, amoled, accent);
+                recolor(decor);
             };
             decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
                 if (pending[0]) return;
@@ -47,47 +43,39 @@ public final class Recolor {
         }
     }
 
-    private static int map(int color, boolean amoled, boolean accent) {
-        if (amoled) color = Amoled.legacy(color);
-        if (accent) color = Accent.legacy(color);
-        return color;
-    }
-
-    private static ColorStateList map(ColorStateList list, boolean amoled, boolean accent) {
+    private static ColorStateList map(ColorStateList list) {
         if (list == null) return null;
         int color = list.getDefaultColor();
-        int mapped = map(color, amoled, accent);
+        int mapped = Accent.legacy(color);
         return mapped == color ? null : ColorStateList.valueOf(mapped);
     }
 
-    private static void recolor(View view, boolean amoled, boolean accent) {
-        // Compose screens are already themed via Amoled.color() and Accent tokens; skip walking them.
+    private static void recolor(View view) {
+        // Compose screens are already themed via Accent tokens; skip walking them.
         if (view.getClass().getName().contains("ComposeView")) return;
         Drawable background = view.getBackground();
         if (background instanceof ColorDrawable) {
             int color = ((ColorDrawable) background).getColor();
-            int mapped = map(color, amoled, accent);
+            int mapped = Accent.legacy(color);
             if (mapped != color) ((ColorDrawable) background).setColor(mapped);
         } else if (background instanceof GradientDrawable && Build.VERSION.SDK_INT >= 24) {
-            ColorStateList replaced = map(((GradientDrawable) background).getColor(), amoled, accent);
+            ColorStateList replaced = map(((GradientDrawable) background).getColor());
             if (replaced != null) ((GradientDrawable) background.mutate()).setColor(replaced);
         }
-        if (accent) {
-            ColorStateList tint = map(view.getBackgroundTintList(), false, true);
-            if (tint != null) view.setBackgroundTintList(tint);
-            if (view instanceof TextView) {
-                TextView text = (TextView) view;
-                int color = text.getCurrentTextColor();
-                int mapped = Accent.legacy(color);
-                if (mapped != color) text.setTextColor(mapped);
-            } else if (view instanceof ImageView) {
-                ColorStateList imageTint = map(((ImageView) view).getImageTintList(), false, true);
-                if (imageTint != null) ((ImageView) view).setImageTintList(imageTint);
-            }
+        ColorStateList tint = map(view.getBackgroundTintList());
+        if (tint != null) view.setBackgroundTintList(tint);
+        if (view instanceof TextView) {
+            TextView text = (TextView) view;
+            int color = text.getCurrentTextColor();
+            int mapped = Accent.legacy(color);
+            if (mapped != color) text.setTextColor(mapped);
+        } else if (view instanceof ImageView) {
+            ColorStateList imageTint = map(((ImageView) view).getImageTintList());
+            if (imageTint != null) ((ImageView) view).setImageTintList(imageTint);
         }
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) recolor(group.getChildAt(i), amoled, accent);
+            for (int i = 0; i < group.getChildCount(); i++) recolor(group.getChildAt(i));
         }
     }
 }
