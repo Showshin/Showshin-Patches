@@ -1,4 +1,6 @@
 token.txt
+cache.json
+cache.json.tmp
 node_modules/
 stockfish
 stockfish.exe
