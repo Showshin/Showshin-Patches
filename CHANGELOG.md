@@ -1,3 +1,11 @@
+# [1.18.3](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.3) (2026-12-25)
+
+### Performance
+
+* **AMOLED black live toggle:** switching AMOLED on/off now updates immediately via `Activity.recreate()` instead of killing the process (`Runtime.exit(0)`), keeping RAM caches, OkHttp pools, and ART JIT warm so Home reloads in under a second.
+* **Recolor UI-thread optimization:** coalesced `OnGlobalLayoutListener` passes and skipped descending into Compose trees (already themed via token hooks) to reduce main-thread churn while screens load.
+* **Chessigma WebView:** enabled disk/DOM caching, blocked third-party ad/analytics scripts inside the WebView, and added a transient network retry when submitting PGNs.
+
 # [1.18.2](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.2) (2026-12-25)
 
 ### Improvements

@@ -19,6 +19,7 @@ import android.view.WindowInsets;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -33,12 +34,14 @@ import androidx.annotation.RequiresApi;
 
 import org.json.JSONObject;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 import app.noam.extension.chesscom.Utils;
 import app.noam.extension.chesscom.settings.Strings;
@@ -55,6 +58,12 @@ public final class ChessigmaActivity extends Activity {
     private static final String API_SUBMIT = "https://www.chessigma.com/public-api/v1/game";
     private static final String HOME_URL = "https://www.chessigma.com/";
     private static final int MAX_PGN_LENGTH = 10_000;
+    private static final String[] BLOCKED_HOSTS = {
+        "googletagmanager.com", "google-analytics.com", "doubleclick.net",
+        "googlesyndication.com", "googleadservices.com", "adservice.google.com",
+        "clarity.ms", "posthog.com", "plausible.io", "connect.facebook.net",
+        "hotjar.com", "sentry.io",
+    };
 
     static void open(Context context, String pgn) {
         Utils.startScreen(context, new Intent(context, ChessigmaActivity.class).putExtra(EXTRA_PGN, pgn));
@@ -116,8 +125,19 @@ public final class ChessigmaActivity extends Activity {
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         settings.setMediaPlaybackRequiresUserGesture(true);
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (uri != null && isBlockedHost(uri.getHost())) {
+                    return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+                }
+                return super.shouldInterceptRequest(view, request);
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
@@ -226,21 +246,31 @@ public final class ChessigmaActivity extends Activity {
         return pgn.length() > MAX_PGN_LENGTH ? pgn.substring(0, MAX_PGN_LENGTH) : pgn;
     }
 
-    /** Submits the PGN to Chessigma's public API; returns the game URL or null on failure. */
+    static boolean isBlockedHost(String host) {
+        if (host == null || host.isEmpty()) return false;
+        String h = host.toLowerCase(Locale.ROOT);
+        for (String blocked : BLOCKED_HOSTS) {
+            if (h.equals(blocked) || h.endsWith("." + blocked)) return true;
+        }
+        return false;
+    }
+
+    /** Submits the PGN to Chessigma's public API (1 retry on transient IO failure); returns game URL or null. */
     private static String submitGame(String pgn) {
-        try {
-            HttpURLConnection connection = (HttpURLConnection) new URL(API_SUBMIT).openConnection();
-            connection.setRequestMethod("POST");
-            connection.setConnectTimeout(10_000);
-            connection.setReadTimeout(20_000);
-            connection.setDoOutput(true);
-            connection.setRequestProperty("Content-Type", "application/json");
-            connection.setRequestProperty("Accept", "application/json");
-            byte[] payload = new JSONObject().put("pgn", pgn).toString().getBytes(StandardCharsets.UTF_8);
-            try (OutputStream out = connection.getOutputStream()) {
-                out.write(payload);
-            }
+        for (int attempt = 0; attempt < 2; attempt++) {
+            HttpURLConnection connection = null;
             try {
+                connection = (HttpURLConnection) new URL(API_SUBMIT).openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(10_000);
+                connection.setReadTimeout(20_000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json");
+                connection.setRequestProperty("Accept", "application/json");
+                byte[] payload = new JSONObject().put("pgn", pgn).toString().getBytes(StandardCharsets.UTF_8);
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(payload);
+                }
                 int code = connection.getResponseCode();
                 if (code == HttpURLConnection.HTTP_CREATED || code == HttpURLConnection.HTTP_OK) {
                     try (InputStream in = connection.getInputStream()) {
@@ -253,14 +283,15 @@ public final class ChessigmaActivity extends Activity {
                             return url;
                         }
                     }
-                } else {
-                    Utils.log("Chessigma submit answered " + code);
+                    return null;
                 }
+                Utils.log("Chessigma submit answered " + code);
+                if (code >= 400 && code < 500) return null;
+            } catch (Throwable throwable) {
+                Utils.logError("Chessigma submit failed (attempt " + (attempt + 1) + ")", throwable);
             } finally {
-                connection.disconnect();
+                if (connection != null) connection.disconnect();
             }
-        } catch (Throwable throwable) {
-            Utils.logError("Chessigma submit failed", throwable);
         }
         return null;
     }

@@ -90,7 +90,7 @@ public final class SettingsScreen extends ContextWrapper {
     private static final int TEXT_SECONDARY = 0xFFB4B2B0;
     /** Features that take effect when the app starts. */
     private static final List<String> NEED_RESTART = Arrays.asList(
-        Features.AMOLED, Features.ACCENT, Features.NO_ADS, Features.CUSTOM_TABS, Features.LOGS,
+        Features.ACCENT, Features.NO_ADS, Features.CUSTOM_TABS, Features.LOGS,
         Features.DISABLE_TELEMETRY);
 
     /** A change waits for the app to restart; kept across these screens until it does. */
@@ -343,6 +343,22 @@ public final class SettingsScreen extends ContextWrapper {
     private void restartNeeded() {
         restartPending = true;
         render();
+    }
+
+    /** Applies AMOLED black live without killing the process (keeps RAM caches, OkHttp & JIT warm). */
+    private void applyAmoledLive() {
+        render();
+        Activity current = activity();
+        for (Activity live : Utils.liveActivities()) {
+            if (live == null || live == current || live.isFinishing()) continue;
+            try {
+                live.runOnUiThread(() -> {
+                    if (!live.isFinishing()) live.recreate();
+                });
+            } catch (Throwable ignored) {
+                // Activity already closing.
+            }
+        }
     }
 
     /** Starts the app afresh, as Settings would after a force stop. */
@@ -1344,7 +1360,7 @@ public final class SettingsScreen extends ContextWrapper {
             brand.setPadding(0, dp(14), 0, dp(4));
             hero.addView(brand);
 
-            TextView meta = text("v1.18.2 · Chess.com " + appVersion(), 13, accent);
+            TextView meta = text("v1.18.3 · Chess.com " + appVersion(), 13, accent);
             meta.setTypeface(Typeface.DEFAULT_BOLD);
             meta.setGravity(Gravity.CENTER);
             hero.addView(meta);
@@ -1747,7 +1763,11 @@ public final class SettingsScreen extends ContextWrapper {
         Switch toggle = toggle(Features.isEnabled(feature.id), checked -> {
             Features.setEnabled(feature.id, checked);
             if (Features.DISABLE_FLAG_SECURE.equals(feature.id) && checked) FlagSecure.applyAll();
-            if (NEED_RESTART.contains(feature.id)) restartNeeded();
+            if (Features.AMOLED.equals(feature.id)) {
+                applyAmoledLive();
+            } else if (NEED_RESTART.contains(feature.id)) {
+                restartNeeded();
+            }
         });
         if (feature.page != null) {
             View separator = new View(this);

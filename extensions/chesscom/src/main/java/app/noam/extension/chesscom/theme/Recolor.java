@@ -32,7 +32,16 @@ public final class Recolor {
             if (window == null) return;
             if (amoled) window.setBackgroundDrawable(new ColorDrawable(Color.BLACK));
             View decor = window.getDecorView();
-            decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> recolor(decor, amoled, accent));
+            final boolean[] pending = {false};
+            final Runnable pass = () -> {
+                pending[0] = false;
+                recolor(decor, amoled, accent);
+            };
+            decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+                if (pending[0]) return;
+                pending[0] = true;
+                decor.post(pass);
+            });
         } catch (Throwable throwable) {
             Utils.logError("Recolouring failed", throwable);
         }
@@ -52,6 +61,8 @@ public final class Recolor {
     }
 
     private static void recolor(View view, boolean amoled, boolean accent) {
+        // Compose screens are already themed via Amoled.color() and Accent tokens; skip walking them.
+        if (view.getClass().getName().contains("ComposeView")) return;
         Drawable background = view.getBackground();
         if (background instanceof ColorDrawable) {
             int color = ((ColorDrawable) background).getColor();
