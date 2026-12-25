@@ -1,3 +1,9 @@
+# [1.18.7](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.7) (2026-12-25)
+
+### Performance
+
+* **Prefer IPv4 patch:** added a default `Prefer IPv4` patch that sorts `Inet4Address` ahead of `Inet6Address` (keeping IPv6 as fallback) in OkHttp's `Dns.SYSTEM` lookup and applies IPv4-first SNI connections to Lichess Cloud Eval / Lichess review requests, eliminating 10–50s loading stalls on networks with broken IPv6 routes.
+
 # [1.18.6](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.6) (2026-12-25)
 
 ### Performance

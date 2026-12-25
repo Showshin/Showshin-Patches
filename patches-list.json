@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. It is generated with ./gradlew generatePatchesList for every release. Manually editing this file can break third party tools that use this file.",
-  "version": "1.18.6",
+  "version": "1.18.7",
   "patches": [
     {
       "name": "Accent color",
@@ -602,6 +602,35 @@
     {
       "name": "No rating prompts",
       "description": "The app doesn't ask you to rate it on Google Play. Switch it in Showshin's Patches.",
+      "default": true,
+      "category": null,
+      "dependencies": [
+        "BytecodePatch"
+      ],
+      "compatiblePackages": [
+        {
+          "packageName": "com.chess",
+          "name": "Chess.com",
+          "description": null,
+          "apkFileType": null,
+          "appIconColor": "#69923E",
+          "signatures": null,
+          "targets": [
+            {
+              "version": "4.10.40-googleplay",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Prefer IPv4",
+      "description": "Tries IPv4 before IPv6 (keeping IPv6 as fallback) in OkHttp's system DNS lookup and Lichess requests. Prevents 10-50 second loading stalls on networks with broken IPv6 routes.",
       "default": true,
       "category": null,
       "dependencies": [

@@ -9,8 +9,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
+
+import app.noam.extension.chesscom.misc.Network;
 import java.util.Arrays;
 import java.util.Locale;
 
@@ -53,8 +54,8 @@ final class LichessServerReview {
     }
 
     private static JSONObject export(String id) throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) new URL(LichessSession.ORIGIN + "/game/export/" + id
-            + "?evals=true&accuracy=true&clocks=false&opening=false").openConnection();
+        HttpURLConnection connection = Network.openConnection(LichessSession.ORIGIN + "/game/export/" + id
+            + "?evals=true&accuracy=true&clocks=false&opening=false");
         connection.setRequestProperty("Accept", "application/json");
         // Lichess exports most older games, imported ones among them, only to a signed-in user.
         String cookies = CookieManager.getInstance().getCookie(LichessSession.ORIGIN);

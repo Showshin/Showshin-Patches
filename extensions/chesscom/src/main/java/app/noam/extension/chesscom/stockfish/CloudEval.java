@@ -6,7 +6,6 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
-import java.net.URL;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 import app.noam.extension.chesscom.Utils;
+import app.noam.extension.chesscom.misc.Network;
 
 /**
  * Optional accelerator for Local Stockfish reviews: sequentially queries Lichess's pre-computed
@@ -57,7 +57,7 @@ final class CloudEval {
         HttpURLConnection connection = null;
         try {
             String url = ENDPOINT + "?fen=" + URLEncoder.encode(fen, "UTF-8") + "&multiPv=" + lines;
-            connection = (HttpURLConnection) new URL(url).openConnection();
+            connection = Network.openConnection(url);
             connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
             connection.setReadTimeout(READ_TIMEOUT_MS);
             connection.setRequestProperty("Accept", "application/json");
@@ -76,6 +76,7 @@ final class CloudEval {
                 return parse(out.toString("UTF-8"), fen, lines);
             }
         } catch (Throwable ignored) {
+            Network.invalidateHost("lichess.org");
             return null;
         } finally {
             if (connection != null) connection.disconnect();

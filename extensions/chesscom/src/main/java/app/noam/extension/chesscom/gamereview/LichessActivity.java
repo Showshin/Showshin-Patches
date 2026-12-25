@@ -39,6 +39,7 @@ import java.net.URL;
 import java.net.URLEncoder;
 
 import app.noam.extension.chesscom.Utils;
+import app.noam.extension.chesscom.misc.Network;
 import app.noam.extension.chesscom.settings.Strings;
 import app.noam.extension.chesscom.theme.Accent;
 
@@ -202,7 +203,7 @@ public final class LichessActivity extends Activity {
     /** The imported game's page, or the analysis board with the PGN when the import fails. */
     private static String importGame(String pgn) {
         try {
-            HttpURLConnection connection = (HttpURLConnection) new URL("https://lichess.org/api/import").openConnection();
+            HttpURLConnection connection = Network.openConnection("https://lichess.org/api/import");
             connection.setRequestMethod("POST");
             connection.setConnectTimeout(10_000);
             connection.setReadTimeout(20_000);
