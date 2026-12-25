@@ -13,13 +13,21 @@ internal val settingsResourcePatch = patch(
     description = "Adds the Showshin's Patches screen, its title and its More tab icon to the app.",
 ) {
     execute {
+        val patchVersion = object {}.javaClass.classLoader
+            ?.getResourceAsStream("chesscom/patch-version.txt")
+            ?.bufferedReader()?.use { it.readText().trim() }
+            ?.takeIf { it.isNotEmpty() }
+            ?: "1.19.0"
+
         document("res/values/strings.xml").use { document ->
             val resources = document.documentElement
+            val existing = mutableMapOf<String, Element>()
             val strings = resources.getElementsByTagName("string")
-            val exists = (0 until strings.length).any {
-                (strings.item(it) as Element).getAttribute("name") == "morphe_settings_title"
+            for (i in 0 until strings.length) {
+                val el = strings.item(i) as Element
+                existing[el.getAttribute("name")] = el
             }
-            if (!exists) {
+            if ("morphe_settings_title" !in existing) {
                 resources.appendChild(
                     document.createElement("string").apply {
                         setAttribute("name", "morphe_settings_title")
@@ -27,6 +35,11 @@ internal val settingsResourcePatch = patch(
                     },
                 )
             }
+            val versionEl = existing["morphe_patches_version"] ?: document.createElement("string").also {
+                it.setAttribute("name", "morphe_patches_version")
+                resources.appendChild(it)
+            }
+            versionEl.textContent = patchVersion
         }
 
         // The More tab icon: a sparkle with a soft green glow.

@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. It is generated with ./gradlew generatePatchesList for every release. Manually editing this file can break third party tools that use this file.",
-  "version": "1.18.9",
+  "version": "1.19.0",
   "patches": [
     {
       "name": "Accent color",
@@ -659,7 +659,7 @@
     },
     {
       "name": "Showshin's Patches settings",
-      "description": "Adds the Showshin's Patches row at the top of the More tab to configure selected patches and switch the patch UI language live (Auto, English, Tiếng Việt, Русский, Español, 中文) without restarting. Patches you did not select do not show up there. On a root mount the screen opens in a dialog.",
+      "description": "Adds the Showshin's Patches row at the top of the More tab to configure selected patches and switch the patch UI language live (Auto, English, Tiếng Việt, Русский, Español, 中文, Português, Français, Deutsch, हिन्दी, Bahasa Indonesia) without restarting. Patches you did not select do not show up there. On a root mount the screen opens in a dialog.",
       "default": true,
       "category": null,
       "dependencies": [

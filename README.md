@@ -1,8 +1,8 @@
 <h1 align="center">Showshin's Patches</h1>
 
 <p align="center">
-  Morphe patches for Chess.com Android (<strong>4.10.40+</strong>)<br>
-  with Local &amp; PC Stockfish 19 Game Review, Chessigma in-app review, Great/Brilliant marks, Discord Rich Presence, and multi-language UI.
+  <strong>Best Chess Patch right now</strong> — Morphe patches for Chess.com Android (<strong>4.10.40+</strong>)<br>
+  with Local &amp; PC Stockfish 19 + Cloud Eval, Chessigma in-app review, Great/Brilliant marks, Prefer IPv4, Discord Rich Presence, and 10-language UI.
 </p>
 
 <p align="center">
@@ -31,10 +31,11 @@
 
 ## Highlights
 
-29 patches for Chess.com (`com.chess`), all configurable under **More → Showshin's Patches**:
+30 patches for Chess.com (`com.chess`), all configurable under **More → Showshin's Patches**:
 
-- **Multi-language Patch UI** — **Auto (System)** plus **English, Tiếng Việt, Русский, Español, and 中文**, switchable live under **More → Showshin's Patches → General → Language** without restarting the app.
-- **Unlimited Game Review** — Choose between **Chess.com**, **Local Stockfish 19** (offline on your phone, Lichess-style accuracy & judgments), **Stockfish on your computer** (over Wi-Fi via `sf-bridge`), **Lichess** (servers or in-app board), or **Chessigma** (in-app WebView via Chessigma's public API, no login required). Reviews are saved locally.
+- **Multi-language Patch UI (10 languages + Auto)** — **Auto (System)** plus **English, Tiếng Việt, Русский, Español, 中文, Português, Français, Deutsch, हिन्दी, and Bahasa Indonesia**, switchable live under **More → Showshin's Patches → General → Language** without restarting the app.
+- **Unlimited Game Review** — Choose between **Chess.com**, **Local Stockfish 19** (offline on your phone, accelerated with sequential Lichess Cloud Eval prefetch), **Stockfish on your computer** (over Wi-Fi via `sf-bridge`), **Lichess** (servers or in-app board), or **Chessigma** (in-app WebView via Chessigma's public API, no login required). Reviews are saved locally.
+- **Prefer IPv4** — Sorts IPv4 ahead of IPv6 (keeping IPv6 as fallback) in OkHttp's system DNS lookup and Lichess requests to eliminate 10–50s loading stalls on networks with broken IPv6 routes.
 - **Great (`!`) and Brilliant (`!!`) moves analysis** — Marks Great and Brilliant moves in Local Stockfish and Computer Stockfish reviews using MultiPV 2 and static exchange evaluation.
 - **Game Review on your computer & Network Scan** — Offload Stockfish 19 analysis to your PC over LAN (`sf-bridge` on TCP 7892) with automatic subnet discovery, depth/thread presets, parallel search on ≥8-thread PCs, and built-in benchmark.
 - **Arrows in reviews & games** — Draw arrows and highlight squares in both live boards and Game Review / Analysis boards.

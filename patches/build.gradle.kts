@@ -3,7 +3,7 @@ group = "app.noam"
 patches {
     about {
         name = "Showshin's Patches"
-        description = "Showshin's Morphe patches for chess.com: Game Review on the Stockfish of your own computer, plus Great (!) and Brilliant (!!) moves."
+        description = "Best Chess Patch right now — Morphe patches for Chess.com: Unlimited Game Review (Stockfish 19 + Cloud Eval, PC, Lichess, Chessigma), Great/Brilliant marks, Prefer IPv4, all themes, and 10-language UI."
         source = "git@github.com:Showshin/Showshin-Patches.git"
         author = "Showshin"
         contact = "na"
@@ -31,6 +31,16 @@ dependencies {
 }
 
 tasks {
+    processResources {
+        val patchVersion = project.version.toString()
+        inputs.property("patchVersion", patchVersion)
+        doLast {
+            val out = destinationDir.resolve("chesscom/patch-version.txt")
+            out.parentFile.mkdirs()
+            out.writeText(patchVersion)
+        }
+    }
+
     register<JavaExec>("generatePatchesList") {
         description = "Build patch with patch list"
 

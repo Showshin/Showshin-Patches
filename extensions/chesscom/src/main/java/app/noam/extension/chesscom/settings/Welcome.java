@@ -8,7 +8,7 @@ import app.noam.extension.chesscom.Features;
 /** The welcome screens open once, the first time chess.com's Home shows after patching. */
 public final class Welcome {
     private static final String HOME_SCREEN = "com.chess.home.HomeActivity";
-    private static final String SHOWN = "welcome_shown";
+    private static final String SHOWN = "welcome_shown_1_19";
 
     private Welcome() {}
 

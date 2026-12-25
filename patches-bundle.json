@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-25T08:09:00",
-  "description": "Showshin's Patches 1.18.9: fixes Prefer IPv4 self-hooking its own static Network.lookup(String) extension method (30 patches for Chess.com 4.10.40+).",
-  "download_url": "https://github.com/Showshin/Showshin-Patches/releases/download/v1.18.9/patches-1.18.9.mpp",
+  "created_at": "2026-12-25T08:28:00",
+  "description": "Showshin's Patches 1.19.0 — Best Chess Patch right now: dynamic release version in Welcome screen, 10 patch UI languages (added Português, Français, Deutsch, हिन्दी, Bahasa Indonesia), Prefer IPv4 DNS fix, and Lichess Cloud Eval (30 patches for Chess.com 4.10.40+).",
+  "download_url": "https://github.com/Showshin/Showshin-Patches/releases/download/v1.19.0/patches-1.19.0.mpp",
   "signature_download_url": "",
-  "version": "1.18.9"
+  "version": "1.19.0"
 }

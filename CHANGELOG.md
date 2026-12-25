@@ -1,3 +1,10 @@
+# [1.19.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.19.0) (2026-12-25)
+
+### Highlights
+
+* **Refreshed Welcome screen & dynamic patch version:** Welcome screen now features the **Best Chess Patch right now** badge, updated feature highlights (Cloud Eval, Prefer IPv4), and automatically reads its version from the build (`morphe_patches_version`) so it always matches the release version.
+* **5 new patch UI languages (10 total + Auto):** added **Português**, **Français**, **Deutsch**, **हिन्दी**, and **Bahasa Indonesia** (with Android `in`/`id` locale normalization) alongside English, Tiếng Việt, Русский, Español, and 中文.
+
 # [1.18.9](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.9) (2026-12-25)
 
 ### Bug Fixes

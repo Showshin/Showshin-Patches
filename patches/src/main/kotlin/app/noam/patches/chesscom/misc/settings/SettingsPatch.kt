@@ -26,9 +26,9 @@ private const val MORE_ENTRY = "${Constants.EXTENSION_PACKAGE}/settings/MoreEntr
 val settingsPatch = bytecodePatch(
     name = "Showshin's Patches settings",
     description = "Adds the Showshin's Patches row at the top of the More tab to configure selected " +
-        "patches and switch the patch UI language live (Auto, English, Tiếng Việt, Русский, Español, 中文) " +
-        "without restarting. Patches you did not select do not show up there. On a root mount the screen " +
-        "opens in a dialog.",
+        "patches and switch the patch UI language live (Auto, English, Tiếng Việt, Русский, Español, " +
+        "中文, Português, Français, Deutsch, हिन्दी, Bahasa Indonesia) without restarting. Patches you " +
+        "did not select do not show up there. On a root mount the screen opens in a dialog.",
 ) {
     compatibleWith(Constants.COMPATIBILITY)
 

@@ -863,7 +863,7 @@ public final class SettingsScreen extends ContextWrapper {
         if (includeDevice) {
             body.append("\n\n### Environment\n");
             body.append("- **App:** ").append(appVersion()).append('\n');
-            body.append("- **Patch:** Showshin's Patches\n");
+            body.append("- **Patch:** Showshin's Patches v").append(patchVersion()).append('\n');
             body.append("- **Device:** ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
             body.append("- **Android:** ").append(Build.VERSION.RELEASE)
                 .append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n");
@@ -898,6 +898,19 @@ public final class SettingsScreen extends ContextWrapper {
         } catch (Throwable ignored) {
             return "unknown";
         }
+    }
+
+    private String patchVersion() {
+        try {
+            int id = Utils.resourceId("morphe_patches_version", "string");
+            if (id != 0) {
+                String v = getString(id);
+                if (v != null && !v.trim().isEmpty()) return v.trim();
+            }
+        } catch (Throwable ignored) {
+            // Fall through when string resource is absent.
+        }
+        return "dev";
     }
 
     private String enabledPatchSummary() {
@@ -1339,10 +1352,23 @@ public final class SettingsScreen extends ContextWrapper {
             TextView brand = text(TITLE, 26, TEXT);
             brand.setTypeface(Typeface.DEFAULT_BOLD);
             brand.setGravity(Gravity.CENTER);
-            brand.setPadding(0, dp(14), 0, dp(4));
+            brand.setPadding(0, dp(12), 0, dp(6));
             hero.addView(brand);
 
-            TextView meta = text("v1.18.5 · Chess.com " + appVersion(), 13, accent);
+            TextView badge = text(Strings.t("Best Chess Patch right now"), 12, contrast(accent));
+            badge.setTypeface(Typeface.DEFAULT_BOLD);
+            badge.setGravity(Gravity.CENTER);
+            badge.setPadding(dp(12), dp(5), dp(12), dp(5));
+            GradientDrawable badgeBg = new GradientDrawable();
+            badgeBg.setColor(accent | 0xFF000000);
+            badgeBg.setCornerRadius(dp(999));
+            badge.setBackground(badgeBg);
+            LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            badgeParams.bottomMargin = dp(8);
+            hero.addView(badge, badgeParams);
+
+            TextView meta = text("v" + patchVersion() + " · Chess.com " + appVersion(), 13, accent);
             meta.setTypeface(Typeface.DEFAULT_BOLD);
             meta.setGravity(Gravity.CENTER);
             hero.addView(meta);
@@ -1351,14 +1377,14 @@ public final class SettingsScreen extends ContextWrapper {
                 Strings.t("Unlocked, faster, and localized — configure everything in More → Showshin's Patches."),
                 14, TEXT_SECONDARY);
             tagline.setGravity(Gravity.CENTER);
-            tagline.setPadding(0, dp(10), 0, dp(8));
+            tagline.setPadding(0, dp(8), 0, dp(8));
             hero.addView(tagline);
             list.addView(hero);
 
             LinearLayout highlights = card();
             list.addView(highlights, cardParams());
             highlights.addView(welcomeHighlightRow("glyph_board_analysis",
-                "Unlimited Game Review", "Stockfish 19 · PC · Lichess · Chessigma"));
+                "Unlimited Game Review", "Stockfish 19 · Cloud Eval · PC · Lichess · Chessigma"));
             highlights.addView(divider(52));
             highlights.addView(welcomeHighlightRow("glyph_game_type_puzzle",
                 "Lichess Puzzles", "Offline packs · Fast import · Local rating"));
@@ -1367,7 +1393,7 @@ public final class SettingsScreen extends ContextWrapper {
                 "Themes, Board & Tools", "All themes · Arrows · Disable FLAG_SECURE"));
             highlights.addView(divider(52));
             highlights.addView(welcomeHighlightRow("glyph_circle_block_megaphone",
-                "No Ads & Privacy", "Ad-free · Telemetry blocked · Fair Play"));
+                "Speed, No Ads & Privacy", "Prefer IPv4 · Ad-free · Telemetry blocked"));
 
             list.addView(header("Language"));
             LinearLayout langCard = card();
