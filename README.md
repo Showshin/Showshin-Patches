@@ -37,7 +37,7 @@
 - **Unlimited Game Review** — Choose between **Chess.com**, **Local Stockfish 19** (offline on your phone, accelerated with sequential Lichess Cloud Eval prefetch), **Stockfish on your computer** (over Wi-Fi via `sf-bridge`), **Lichess** (servers or in-app board), or **Chessigma** (in-app WebView via Chessigma's public API, no login required). Reviews are saved locally.
 - **Prefer IPv4** — Sorts IPv4 ahead of IPv6 (keeping IPv6 as fallback) in OkHttp's system DNS lookup and Lichess requests to eliminate 10–50s loading stalls on networks with broken IPv6 routes.
 - **Great (`!`) and Brilliant (`!!`) moves analysis** — Marks Great and Brilliant moves in Local Stockfish and Computer Stockfish reviews using MultiPV 2 and static exchange evaluation.
-- **Game Review on your computer & Network Scan** — Offload Stockfish 19 analysis to your PC over LAN (`sf-bridge` on TCP 7892) with automatic subnet discovery, depth/thread presets, parallel search on ≥8-thread PCs, and built-in benchmark.
+- **Game Review on your computer & Network Scan** — Offload Stockfish 19 analysis to your PC or remote Node.js host (`sf-bridge`, included in [bridge/](bridge/README.md) with pre-warmed Stockfish & `batch 1` WAN chunking) with automatic subnet discovery, depth/thread presets, parallel search on ≥8-thread PCs, and built-in benchmark.
 - **Arrows in reviews & games** — Draw arrows and highlight squares in both live boards and Game Review / Analysis boards.
 - **Discord Rich Presence** — OAuth2 + PKCE straight from the phone (no password typed into Chess.com, no PC required).
 - **Lichess Puzzles offline** — Play Lichess's puzzle packs offline inside Chess.com's puzzle UI with local Glicko rating.
