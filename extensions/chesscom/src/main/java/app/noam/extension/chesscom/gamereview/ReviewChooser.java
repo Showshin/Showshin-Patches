@@ -11,6 +11,7 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
@@ -19,6 +20,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -202,7 +204,7 @@ public final class ReviewChooser {
         mask.setCornerRadius(Utils.dp(14));
         tile.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), card, mask));
 
-        View icon = new ModeIconView(context, mode, color);
+        View icon = buildModeIcon(context, mode, color);
         tile.addView(icon, new LinearLayout.LayoutParams(Utils.dp(44), Utils.dp(44)));
 
         TextView name = new TextView(context);
@@ -233,7 +235,44 @@ public final class ReviewChooser {
         return tile;
     }
 
-    /** Crisp vector-drawn icon badge per reviewer (works without extra APK resources / root mount). */
+    private static String logoResource(GameReview.Mode mode) {
+        switch (mode) {
+            case CHESSCOM: return "morphe_logo_chesscom";
+            case LICHESS: return "morphe_logo_lichess";
+            case CHESSIGMA: return "morphe_logo_chessigma";
+            default: return null;
+        }
+    }
+
+    /** Uses official brand logo PNGs for Chess.com/Lichess/Chessigma, vector icons for Phone/PC. */
+    private static View buildModeIcon(Context context, GameReview.Mode mode, int color) {
+        String resName = logoResource(mode);
+        if (resName != null) {
+            int id = Utils.resourceId(resName, "drawable");
+            if (id != 0) {
+                try {
+                    Drawable drawable = context.getDrawable(id);
+                    if (drawable != null) {
+                        ImageView image = new ImageView(context);
+                        GradientDrawable bg = new GradientDrawable();
+                        bg.setColor((color & 0x00FFFFFF) | 0x26000000);
+                        bg.setCornerRadius(Utils.dp(12));
+                        image.setBackground(bg);
+                        int pad = Utils.dp(7);
+                        image.setPadding(pad, pad, pad, pad);
+                        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                        image.setImageDrawable(drawable);
+                        return image;
+                    }
+                } catch (Throwable ignored) {
+                    // Falls back to vector icon (e.g. root mount without patched resources).
+                }
+            }
+        }
+        return new ModeIconView(context, mode, color);
+    }
+
+    /** Crisp vector-drawn icon badge (used for Phone/PC and as root-mount fallback). */
     private static final class ModeIconView extends View {
         private final GameReview.Mode mode;
         private final int color;

@@ -105,6 +105,15 @@ private val lichessMarksResourcePatch = patch(
                 }.outputStream().use { input.copyTo(it) }
             }
         }
+        listOf("chesscom", "lichess", "chessigma").forEach { name ->
+            val logo = object {}.javaClass.classLoader?.getResourceAsStream("$LICHESS_MARKS/morphe_logo_$name.png")
+                ?: throw PatchException("The $name logo is missing from the patches")
+            logo.use { input ->
+                resourceFile("res/drawable/morphe_logo_$name.png", false).apply {
+                    parentFile.mkdirs()
+                }.outputStream().use { input.copyTo(it) }
+            }
+        }
         document("res/values/colors.xml").use { document ->
             mapOf("inaccuracy" to "#FF56B4E9", "mistake" to "#FFE69F00", "blunder" to "#FFDF5353").forEach { (name, color) ->
                 document.documentElement.appendChild(
