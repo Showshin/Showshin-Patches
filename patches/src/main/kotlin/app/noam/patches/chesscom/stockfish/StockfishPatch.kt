@@ -690,7 +690,7 @@ private fun fetchOverResolvedAddress(url: URL, from: Long): Answer {
             val path = (url.path.ifEmpty { "/" }) + (url.query?.let { "?$it" } ?: "")
             val range = if (from > 0L) "Range: bytes=$from-\r\n" else ""
             socket.outputStream.write(
-                ("GET $path HTTP/1.1\r\nHost: ${url.host}\r\nUser-Agent: Showshin's Chess Patches\r\n" +
+                ("GET $path HTTP/1.1\r\nHost: ${url.host}\r\nUser-Agent: Showshin's Patches\r\n" +
                     "Accept: */*\r\n$range" + "Connection: close\r\n\r\n").toByteArray(Charsets.US_ASCII),
             )
             socket.outputStream.flush()

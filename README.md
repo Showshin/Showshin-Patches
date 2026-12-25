@@ -1,4 +1,4 @@
-<h1 align="center">Showshin's Chess Patches</h1>
+<h1 align="center">Showshin's Patches</h1>
 
 <p align="center">
   Morphe patches for Chess.com Android (<strong>4.10.40+</strong>)<br>

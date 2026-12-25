@@ -74,7 +74,7 @@ public final class CrashHandler implements Thread.UncaughtExceptionHandler {
 
         return "--- About ---\n"
             + "App: " + appVersion() + "\n"
-            + "Patch: Showshin's Chess Patches\n"
+            + "Patch: Showshin's Patches\n"
             + "Device: " + android.os.Build.MODEL + "\n"
             + "Android: " + android.os.Build.VERSION.RELEASE + " (SDK " + android.os.Build.VERSION.SDK_INT + ")\n"
             + "----------------\n\n" + trace;

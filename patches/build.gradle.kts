@@ -2,7 +2,7 @@ group = "app.noam"
 
 patches {
     about {
-        name = "Showshin's Chess Patches"
+        name = "Showshin's Patches"
         description = "Showshin's Morphe patches for chess.com: Game Review on the Stockfish of your own computer, plus Great (!) and Brilliant (!!) moves."
         source = "git@github.com:Showshin/Showshin-Patches.git"
         author = "Showshin"

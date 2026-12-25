@@ -881,7 +881,7 @@ public final class SettingsScreen extends ContextWrapper {
         if (includeDevice) {
             body.append("\n\n### Environment\n");
             body.append("- **App:** ").append(appVersion()).append('\n');
-            body.append("- **Patch:** Showshin's Chess Patches\n");
+            body.append("- **Patch:** Showshin's Patches\n");
             body.append("- **Device:** ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
             body.append("- **Android:** ").append(Build.VERSION.RELEASE)
                 .append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n");
