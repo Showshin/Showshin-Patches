@@ -1,3 +1,19 @@
+# [1.18.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.18.0) (2026-12-25)
+
+### Features
+
+* **Unlock all themes:** unlocks every board theme, piece set, and sound set in **More → Theme**, including award and event locks.
+* **Disable telemetry:** blocks AppsFlyer, Facebook AppEvents, Firebase Analytics/Performance/Crashlytics, and background navigation tracking to save battery while keeping push notifications working.
+* **Disable FLAG_SECURE:** toggleable screenshot and screen-recording bypass across the app.
+* **Report a bug & Request a feature:** added in-app forms under **Showshin's Patches → Help** that open pre-filled GitHub Issues with optional device/patch diagnostics.
+* **Game Review chooser UI:** redesigned into a clean 3+2 icon layout with transparent Chess.com, Lichess, and Chessigma brand logos.
+
+### Bug Fixes
+
+* **Stockfish download on Morphe Manager 2.10+:** falls back to Android system CA certificates (`AndroidCAStore`) when the patcher runtime has an empty trust store, plus TAR header size bounds checks.
+* **Fair Play (Daily games):** disabled Stockfish overlay on Chess.com's engine-free Daily analysis screen (`AnalysisSelfEnginelessActivity`).
+* **Game Review compatibility:** guarded `AppTypes.primaryCtor` against Kotlinx Serialization's `seen` bitmask constructor, focused target metadata on `4.10.40-googleplay+`, and updated all repository URLs to `Showshin/Showshin-Patches`.
+
 # [1.17.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.17.0) (2026-12-25)
 
 ### Features
