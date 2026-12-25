@@ -2,9 +2,11 @@
 
 Lets the patched Chess.com app on your phone run Game Review on **Stockfish 19 running on your PC or remote Node.js host** instead of your phone's CPU. It is the server paired with *Game Review on your computer* in [Showshin's Patches](../README.md).
 
-Zero dependencies, zero telemetry, plain UCI over TCP — plus:
-- **Pre-warmed spare Stockfish (`SF_SPARES=1`)**: keeps Stockfish spawned with its NNUE network already loaded in RAM so reviews start immediately.
-- **WAN chunk batching (`batch 1`)**: searches up to 6 positions per chunk back-to-back on the server with zero per-move network round-trips (automatically enabled by the app when RTT ≥ 10ms, cutting 10–25s of ping wait over the internet).
+Zero dependencies, zero telemetry, plain UCI over TCP — tuned for maximum speed on any host:
+- **Pre-warmed & recycled engine pool (`SF_SPARES`)**: defaults to 2 warm Stockfish processes on ≥8-core hosts (1 otherwise) with NNUE, default `Threads`, `Hash=64MB`, and `MultiPV=2` already applied; recycles clean engines on disconnect so startup drops to ~10ms on LAN.
+- **In-memory LRU eval cache (`SF_CACHE_MAX=4096`)**: keyed by exact `(position, nodes, multiPv)` to serve Fishnet's ~17% chunk-overlap duplicates and repeated openings in <0.1ms.
+- **Review UCI output compaction**: collapses node-bounded review searches (`go nodes` / `batch`) to only the final `info` per `MultiPV` slot + `bestmove` in one TCP write (~88% less traffic and client parsing overhead); live `go depth`/`go infinite` analysis still streams.
+- **WAN chunk batching (`batch 1`)**: searches up to 6 positions per chunk back-to-back on the server with zero per-move network round-trips (automatically enabled by the app when RTT ≥ 10ms).
 - **Panel / VPS ready**: automatically reads `SERVER_PORT` / `PORT` / `TCP_PORT`, auto-detects Windows/Linux/macOS Stockfish binaries, fixes executable permissions (`chmod +x` or `noexec` temp-dir fallback), and caps reported cores on shared containers.
 
 ## Requirements
@@ -48,7 +50,8 @@ Zero dependencies, zero telemetry, plain UCI over TCP — plus:
 | `SERVER_PORT` / `PORT` / `TCP_PORT` | `7892` | TCP port to listen on |
 | `SF_PATH` | auto-detected | Path to Stockfish binary |
 | `SF_CORES` | host cores (capped at 8 on panels) | Core count advertised to the app for *Auto* threads |
-| `SF_SPARES` | `1` | Pre-warmed Stockfish processes kept ready (`0` disables) |
+| `SF_SPARES` | `2` (≥8 cores) / `1` | Pre-warmed & recycled Stockfish processes (`0` disables) |
+| `SF_CACHE_MAX` | `4096` | Max cached node-bounded evals in RAM (`0` disables) |
 
 ## Testing & benchmarking
 

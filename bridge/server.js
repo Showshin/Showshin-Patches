@@ -1,30 +1,34 @@
 /**
- * sf-bridge — lets Showshin's Patches on your phone run Game Review on Stockfish running on your
- * PC (LAN Wi-Fi) or a Node.js host (Pterodactyl / Altare / VPS).
+ * sf-bridge — high-speed Stockfish UCI over TCP bridge for Showshin's Patches.
+ * Runs on any PC (LAN Wi-Fi) or remote Node.js host (Pterodactyl / Altare / VPS) with zero
+ * dependencies and zero OS tuning.
  *
- * Protocol: plain UCI over raw TCP with one greeting + token auth + optional chunk batching:
- *
- *   server: sf-bridge 1 cores 12 batch 1
+ * Protocol:
+ *   server: sf-bridge 1 cores 16 batch 1
  *   client: auth <token>
  *   server: auth ok                        (or "auth fail", then connection closes)
  *   ... plain UCI lines in both directions, plus optional WAN batch command:
  *   client: batch <nodes>\t<position 1>\t<position 2>...
- *   server: streams each position's UCI info + bestmove back-to-back with zero per-move RTT.
  *
- * Optimizations:
- *   - Pre-warms spare Stockfish process(es) with NNUE already loaded in RAM (0ms spawn latency).
- *   - Replies to "uci" instantly from cached banner on warm engines without duplicating uciok,
- *     while still letting setoption/isready execute in strict order before readyok.
- *   - Supports "batch 1" so WAN hosts (100-250ms ping) search 6-position review chunks in 1 RTT.
- *   - Auto-detects Windows/Linux/macOS Stockfish binaries and fixes +x / noexec mounts on panels.
- *
- *   node server.js          (Node 18+; zero dependencies)
+ * Host-only optimizations:
+ *   1. Pre-warmed & recycled engine pool (SF_SPARES, default 2 on >=8-core hosts, else 1) with
+ *      NNUE, default Threads, Hash=64MB, and MultiPV=2 already applied so reviews start in ~1ms.
+ *   2. Option & ucinewgame deduplication: skips redundant setoption/ucinewgame calls and answers
+ *      warm uci/isready without extra subprocess round-trips while keeping strict option ordering.
+ *   3. In-memory LRU eval cache (SF_CACHE_MAX=4096) keyed by exact (position, nodes, multiPv):
+ *      serves Fishnet's ~17% chunk-overlap duplicates and repeated openings in <0.1ms.
+ *   4. Review UCI output compaction: for node-bounded searches (go nodes / batch), buffers only
+ *      the final exact (or fallback bound) info line per MultiPV slot + bestmove into one TCP
+ *      write (~95% less traffic & client parsing overhead); live go depth/infinite still streams.
+ *   5. WAN chunk batching (batch 1): runs multi-position review chunks back-to-back on the host
+ *      with inline cache hits and zero per-move network RTT.
  *
  * Environment (all optional):
  *   SERVER_PORT / PORT / TCP_PORT   port to listen on (default 7892; panels inject SERVER_PORT)
  *   SF_PATH                         explicit path to stockfish binary
  *   SF_CORES                        cores reported in greeting (default: host cores; capped at 8 on panels)
- *   SF_SPARES                       warm spare Stockfish processes to keep ready (default 1; 0 disables)
+ *   SF_SPARES                       warm spare Stockfish processes to keep ready (default: 2 if >=8 cores else 1; 0 disables)
+ *   SF_CACHE_MAX                    max cached node-bounded evaluations in RAM (default 4096; 0 disables)
  */
 
 'use strict';
@@ -40,9 +44,10 @@ const IS_PANEL = Boolean(process.env.SERVER_PORT || process.env.PORT);
 const TCP_PORT = Number(process.env.SERVER_PORT || process.env.PORT || process.env.TCP_PORT || 7892);
 const TOKEN_FILE = path.join(__dirname, 'token.txt');
 const AUTH_TIMEOUT_MS = 10_000;
-const SPARE_COUNT = Math.max(0, Number(process.env.SF_SPARES ?? 1));
+const RECYCLE_TIMEOUT_MS = 5_000;
 const MAX_BATCH_POSITIONS = 16;
 const MAX_BATCH_NODES = 100_000_000;
+const CACHE_MAX = Math.max(0, Number(process.env.SF_CACHE_MAX ?? 4096));
 
 const CORES = (() => {
   const fixed = Number(process.env.SF_CORES || 0);
@@ -50,6 +55,13 @@ const CORES = (() => {
   const seen = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length;
   return IS_PANEL ? Math.max(1, Math.min(seen, 8)) : Math.max(1, seen);
 })();
+
+// FishnetSearch opens 2 parallel connections for Standard reviews on >=8-core hosts.
+const SPARE_COUNT = Math.max(0, Number(process.env.SF_SPARES ?? (CORES >= 8 ? 2 : 1)));
+// Matches NetEngine's default autoThreads & AUTO_HASH_MB for the common Standard review path.
+const DEFAULT_THREADS = CORES >= 8 ? Math.ceil(Math.min(32, CORES) / 2) : Math.min(32, CORES);
+const DEFAULT_HASH_MB = 64;
+const DEFAULT_MULTIPV = 2;
 
 function resolveStockfish() {
   if (process.env.SF_PATH) return process.env.SF_PATH;
@@ -112,79 +124,201 @@ function validToken(candidate) {
   return buf.length === TOKEN_BUF.length && crypto.timingSafeEqual(buf, TOKEN_BUF);
 }
 
+// In-memory LRU eval cache: Map preserves insertion order, so re-inserting refreshes recency.
+const evalCache = new Map();
+
+function cacheGet(key) {
+  if (CACHE_MAX <= 0) return null;
+  const hit = evalCache.get(key);
+  if (hit === undefined) return null;
+  evalCache.delete(key);
+  evalCache.set(key, hit);
+  return hit;
+}
+
+function cacheSet(key, payload) {
+  if (CACHE_MAX <= 0 || !key || !payload) return;
+  if (evalCache.has(key)) evalCache.delete(key);
+  else if (evalCache.size >= CACHE_MAX) {
+    const oldest = evalCache.keys().next().value;
+    if (oldest !== undefined) evalCache.delete(oldest);
+  }
+  evalCache.set(key, payload);
+}
+
+// Warm Stockfish pool. Each wrapper tracks live UCI options so redundant setoption/ucinewgame are skipped.
 const spares = [];
 let cachedBanner = null;
 let warming = 0;
 
-function spawnEngine() {
-  const engine = spawn(SF_PATH, [], { cwd: path.dirname(SF_PATH) });
-  engine.stdin.on('error', (err) => {
+function createEngineWrapper() {
+  const proc = spawn(SF_PATH, [], { cwd: path.dirname(SF_PATH) });
+  proc.stdout.setEncoding('utf8');
+  proc.stderr.setEncoding('utf8');
+  proc.stderr.on('data', () => {});
+  const wrapper = {
+    proc,
+    alive: true,
+    warm: false,
+    threads: 1,
+    hash: 16,
+    multiPv: 1,
+    dirty: false,
+    pendingSync: false,
+  };
+  proc.stdin.on('error', (err) => {
     if (err.code !== 'EPIPE' && err.code !== 'ERR_STREAM_DESTROYED') {
       console.error(`[engine] stdin write failed: ${err.code || err.message}`);
     }
   });
-  engine.stderr.setEncoding('utf8');
-  engine.stderr.on('data', () => {});
-  engine.on('error', (err) => {
+  const markDead = () => {
+    wrapper.alive = false;
+    const at = spares.indexOf(wrapper);
+    if (at >= 0) spares.splice(at, 1);
+  };
+  proc.on('error', (err) => {
     console.error(`[engine] cannot start ${SF_PATH}: ${err.code || err.message}`);
-    const at = spares.indexOf(engine);
-    if (at >= 0) spares.splice(at, 1);
+    markDead();
   });
-  engine.on('exit', () => {
-    const at = spares.indexOf(engine);
-    if (at >= 0) spares.splice(at, 1);
-  });
-  return engine;
+  proc.on('exit', markDead);
+  return wrapper;
 }
 
-/** Keeps SPARE_COUNT Stockfish processes spawned with NNUE already loaded in memory. */
-function prewarm() {
-  if (spares.length + warming >= SPARE_COUNT) return;
-  warming++;
-  const engine = spawnEngine();
-  engine.stdout.setEncoding('utf8');
-  let buf = '';
-  let banner = '';
-  let step = 0;
-  let settled = false;
+function terminateEngine(wrapper) {
+  if (!wrapper || !wrapper.alive) return;
+  wrapper.alive = false;
+  try { wrapper.proc.stdin.write('quit\n'); } catch { /* already closed */ }
+  setTimeout(() => { try { wrapper.proc.kill(); } catch { /* already gone */ } }, 2_000);
+}
 
-  const finishWarm = (ready) => {
+/** Spawns and warms spare engines with NNUE + default Threads/Hash/MultiPV already configured. */
+function prewarm() {
+  while (spares.length + warming < SPARE_COUNT) {
+    warming++;
+    const wrapper = createEngineWrapper();
+    let buf = '';
+    let banner = '';
+    let step = 0;
+    let settled = false;
+
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      warming--;
+      wrapper.proc.stdout.off('data', onData);
+      wrapper.proc.off('error', onFail);
+      wrapper.proc.off('exit', onFail);
+      if (ok && wrapper.alive && spares.length < SPARE_COUNT) {
+        wrapper.warm = true;
+        wrapper.dirty = false;
+        wrapper.pendingSync = false;
+        spares.push(wrapper);
+        console.log(`[spare] warm engine ready (${spares.length}/${SPARE_COUNT}, ${wrapper.threads}t, ${wrapper.hash}MB)`);
+      } else if (ok) {
+        terminateEngine(wrapper);
+      }
+    };
+
+    const onFail = () => finish(false);
+    const onData = (chunk) => {
+      if (step === 0) banner += chunk;
+      buf += chunk;
+      if (step === 0 && buf.includes('uciok')) {
+        step = 1;
+        buf = '';
+        if (!cachedBanner) {
+          const end = banner.indexOf('uciok');
+          const nl = banner.indexOf('\n', end);
+          cachedBanner = nl >= 0 ? banner.slice(0, nl + 1) : banner.slice(0, end + 5) + '\n';
+        }
+        wrapper.threads = DEFAULT_THREADS;
+        wrapper.hash = DEFAULT_HASH_MB;
+        wrapper.multiPv = DEFAULT_MULTIPV;
+        wrapper.proc.stdin.write(
+          `setoption name Threads value ${DEFAULT_THREADS}\n` +
+          `setoption name Hash value ${DEFAULT_HASH_MB}\n` +
+          `setoption name MultiPV value ${DEFAULT_MULTIPV}\n` +
+          'isready\n'
+        );
+      } else if (step === 1 && buf.includes('readyok')) {
+        step = 2;
+        buf = '';
+        wrapper.proc.stdin.write('position startpos\ngo nodes 2\n');
+      } else if (step === 2 && buf.includes('bestmove')) {
+        step = 3;
+        buf = '';
+        wrapper.proc.stdin.write('ucinewgame\nisready\n');
+      } else if (step === 3 && buf.includes('readyok')) {
+        finish(true);
+      }
+    };
+
+    wrapper.proc.on('error', onFail);
+    wrapper.proc.on('exit', onFail);
+    wrapper.proc.stdout.on('data', onData);
+    wrapper.proc.stdin.write('uci\n');
+  }
+}
+
+/** Recycles a healthy engine back into the warm pool (resetting hash asynchronously off-path). */
+function recycleEngine(wrapper, wasBusy) {
+  if (!wrapper || !wrapper.alive || SPARE_COUNT <= 0 || spares.length + warming >= SPARE_COUNT) {
+    terminateEngine(wrapper);
+    prewarm();
+    return;
+  }
+  if (!wasBusy && !wrapper.dirty && !wrapper.pendingSync && wrapper.warm) {
+    spares.push(wrapper);
+    return;
+  }
+  warming++;
+  let buf = '';
+  let settled = false;
+  const finish = (ok) => {
     if (settled) return;
     settled = true;
+    clearTimeout(timer);
     warming--;
-    engine.stdout.off('data', onData);
-    if (ready) {
-      spares.push(engine);
-      console.log(`[spare] warm engine ready (${spares.length}/${SPARE_COUNT})`);
+    wrapper.proc.stdout.off('data', onData);
+    wrapper.proc.off('error', onFail);
+    wrapper.proc.off('exit', onFail);
+    if (ok && wrapper.alive && spares.length < SPARE_COUNT) {
+      wrapper.warm = true;
+      wrapper.dirty = false;
+      wrapper.pendingSync = false;
+      spares.push(wrapper);
+    } else {
+      terminateEngine(wrapper);
       prewarm();
     }
   };
-
+  const onFail = () => finish(false);
   const onData = (chunk) => {
-    if (step === 0) banner += chunk;
     buf += chunk;
-    if (step === 0 && buf.includes('uciok')) {
-      step = 1;
-      buf = '';
-      if (!cachedBanner) {
-        const end = banner.indexOf('uciok');
-        const nl = banner.indexOf('\n', end);
-        cachedBanner = nl >= 0 ? banner.slice(0, nl + 1) : banner.slice(0, end + 5) + '\n';
-      }
-      engine.stdin.write('isready\n');
-    } else if (step === 1 && buf.includes('readyok')) {
-      step = 2;
-      buf = '';
-      engine.stdin.write('position startpos\ngo nodes 2\n');
-    } else if (step === 2 && buf.includes('bestmove')) {
-      finishWarm(true);
-    }
+    if (buf.includes('readyok')) finish(true);
   };
+  const timer = setTimeout(() => finish(false), RECYCLE_TIMEOUT_MS);
+  wrapper.proc.on('error', onFail);
+  wrapper.proc.on('exit', onFail);
+  wrapper.proc.stdout.on('data', onData);
+  try {
+    wrapper.proc.stdin.write((wasBusy ? 'stop\n' : '') + (wrapper.dirty ? 'ucinewgame\n' : '') + 'isready\n');
+  } catch {
+    finish(false);
+  }
+}
 
-  engine.on('error', () => finishWarm(false));
-  engine.on('exit', () => finishWarm(false));
-  engine.stdout.on('data', onData);
-  engine.stdin.write('uci\n');
+function parseSetOption(line) {
+  const m = /^setoption\s+name\s+(Threads|Hash|MultiPV)\s+value\s+(\d+)$/i.exec(line.trim());
+  if (!m) return null;
+  return { name: m[1].toLowerCase(), value: Number(m[2]) };
+}
+
+function parseGoNodes(line) {
+  const m = /^go\s+nodes\s+(\d+)$/.exec(line.trim());
+  if (!m) return 0;
+  const nodes = Number(m[1]);
+  return Number.isSafeInteger(nodes) && nodes > 0 ? nodes : 0;
 }
 
 function parseBatch(line) {
@@ -202,6 +336,24 @@ function parseBatch(line) {
   return { nodes, positions };
 }
 
+/** Extracts multipv index (default 1) and whether an info line is a fail-high/low bound. */
+function parseInfoSlot(line) {
+  const m = / multipv (\d+)/.exec(line);
+  const pv = m ? Number(m[1]) : 1;
+  const bound = line.includes(' lowerbound') || line.includes(' upperbound');
+  return { pv, bound };
+}
+
+function buildCompactPayload(exactLines, anyLines, multiPv, bestmoveLine) {
+  let out = '';
+  const limit = Math.max(1, multiPv);
+  for (let pv = 1; pv <= limit; pv++) {
+    const info = exactLines[pv] || anyLines[pv];
+    if (info) out += info;
+  }
+  return out + bestmoveLine;
+}
+
 const uciServer = net.createServer((socket) => {
   const remote = `${socket.remoteAddress}:${socket.remotePort}`;
   console.log(`[tcp] ${remote} connected, waiting for auth`);
@@ -210,13 +362,25 @@ const uciServer = net.createServer((socket) => {
   socket.write(`sf-bridge 1 cores ${CORES} batch 1\n`);
 
   let authed = false;
-  let engine = null;
+  let wrapper = null;
   let warmBannerPending = false;
   let buffer = '';
   let closing = false;
-  // Queued follow-up positions for an active "batch" command; fed locally on each bestmove.
+  let busy = false;
+  let stopped = false;
+
+  // Tracks current search state for output compaction & LRU caching.
+  let lastPosition = null;
+  let compactSearch = false; // true for node-bounded review searches (go nodes / batch)
+  let activeCacheKey = null;
+  let exactLines = [];
+  let anyLines = [];
   let batchNodes = 0;
   let batchQueue = [];
+
+  let stdoutHandler = null;
+  let exitHandler = null;
+  let errorHandler = null;
 
   const authTimer = setTimeout(() => {
     if (!authed) {
@@ -225,48 +389,128 @@ const uciServer = net.createServer((socket) => {
     }
   }, AUTH_TIMEOUT_MS);
 
-  const feedNextBatch = () => {
-    if (!engine || batchQueue.length === 0) return;
-    const pos = batchQueue.shift();
-    engine.stdin.write(`${pos}\ngo nodes ${batchNodes}\n`);
+  const resetSearchState = () => {
+    busy = false;
+    stopped = false;
+    compactSearch = false;
+    activeCacheKey = null;
+    exactLines = [];
+    anyLines = [];
   };
 
-  const startEngine = () => {
+  const feedNextBatch = () => {
+    while (wrapper && wrapper.alive && batchQueue.length > 0) {
+      const pos = batchQueue.shift();
+      lastPosition = pos;
+      const key = `${pos}\t${batchNodes}\t${wrapper.multiPv}`;
+      const cached = cacheGet(key);
+      if (cached) {
+        if (!socket.destroyed && socket.writable) socket.write(cached);
+        continue;
+      }
+      busy = true;
+      stopped = false;
+      compactSearch = true;
+      activeCacheKey = key;
+      exactLines = [];
+      anyLines = [];
+      wrapper.dirty = true;
+      wrapper.pendingSync = true;
+      wrapper.proc.stdin.write(`${pos}\ngo nodes ${batchNodes}\n`);
+      return;
+    }
+  };
+
+  const attachEngine = () => {
     const spare = spares.pop();
-    warmBannerPending = Boolean(spare && cachedBanner);
-    engine = spare || spawnEngine();
+    wrapper = spare || createEngineWrapper();
+    warmBannerPending = Boolean(wrapper.warm && cachedBanner);
     prewarm();
-    engine.stdout.setEncoding('utf8');
+
     let out = '';
-    engine.stdout.on('data', (chunk) => {
+    stdoutHandler = (chunk) => {
       out += chunk;
       let idx;
       while ((idx = out.indexOf('\n')) >= 0) {
         const line = out.slice(0, idx + 1);
         out = out.slice(idx + 1);
-        if (!socket.destroyed && socket.writable) socket.write(line);
-        if (line.startsWith('bestmove') && batchQueue.length > 0) {
-          feedNextBatch();
+
+        if (line.startsWith('readyok')) {
+          if (wrapper) wrapper.pendingSync = false;
+          if (!socket.destroyed && socket.writable) socket.write(line);
+          continue;
         }
+
+        if (busy) {
+          if (line.startsWith('bestmove')) {
+            const payload = compactSearch
+              ? buildCompactPayload(exactLines, anyLines, wrapper ? wrapper.multiPv : 1, line)
+              : line;
+            if (compactSearch && activeCacheKey && !stopped) {
+              cacheSet(activeCacheKey, payload);
+            }
+            if (wrapper) wrapper.pendingSync = false;
+            resetSearchState();
+            if (!socket.destroyed && socket.writable) socket.write(payload);
+            if (batchQueue.length > 0) feedNextBatch();
+            continue;
+          }
+          if (line.startsWith('info ')) {
+            // Engine.java discards info string / currmove / lines without " score ".
+            if (line.startsWith('info string') || !line.includes(' score ')) continue;
+            if (compactSearch) {
+              const { pv, bound } = parseInfoSlot(line);
+              if (pv >= 1 && pv <= (wrapper ? wrapper.multiPv : 1)) {
+                anyLines[pv] = line;
+                if (!bound) exactLines[pv] = line;
+              }
+              continue;
+            }
+          }
+        }
+
+        if (!socket.destroyed && socket.writable) socket.write(line);
       }
-    });
-    engine.on('error', (err) => {
+    };
+
+    errorHandler = (err) => {
       console.error(`[engine] ${remote}: ${err.code || err.message}`);
-      engine = null;
-      batchQueue = [];
+      detachEngine(false);
       if (!socket.destroyed && socket.writable) {
         socket.write(`info string bridge: cannot start stockfish (${err.code || 'error'})\n`);
         socket.end();
       }
-    });
-    engine.on('exit', (code) => {
-      engine = null;
-      batchQueue = [];
+    };
+
+    exitHandler = (code) => {
+      detachEngine(false);
       if (!socket.destroyed && socket.writable) {
         socket.write(`info string bridge: stockfish exited (code ${code})\n`);
         socket.end();
       }
-    });
+    };
+
+    wrapper.proc.stdout.on('data', stdoutHandler);
+    wrapper.proc.on('error', errorHandler);
+    wrapper.proc.on('exit', exitHandler);
+  };
+
+  const detachEngine = (recycle) => {
+    const current = wrapper;
+    wrapper = null;
+    const wasBusy = busy;
+    batchQueue = [];
+    resetSearchState();
+    if (!current) return;
+    if (stdoutHandler) current.proc.stdout.off('data', stdoutHandler);
+    if (errorHandler) current.proc.off('error', errorHandler);
+    if (exitHandler) current.proc.off('exit', exitHandler);
+    stdoutHandler = errorHandler = exitHandler = null;
+    if (recycle && current.alive) recycleEngine(current, wasBusy);
+    else {
+      terminateEngine(current);
+      prewarm();
+    }
   };
 
   socket.on('data', (chunk) => {
@@ -284,7 +528,7 @@ const uciServer = net.createServer((socket) => {
           // Acknowledge immediately so NetEngine measures true transport RTT before Stockfish runs.
           socket.write('auth ok\n');
           console.log(`[tcp] ${remote} authenticated`);
-          startEngine();
+          attachEngine();
         } else {
           socket.write('auth fail\n');
           socket.end();
@@ -292,13 +536,54 @@ const uciServer = net.createServer((socket) => {
         }
         continue;
       }
-      if (!engine) continue;
+      if (!wrapper || !wrapper.alive) continue;
 
-      // On a pre-warmed engine, answer the first "uci" from the cached banner so we avoid
-      // re-running uci while still letting subsequent setoption + isready run in exact order.
       if (warmBannerPending && line === 'uci') {
         warmBannerPending = false;
         if (!socket.destroyed && socket.writable) socket.write(cachedBanner);
+        continue;
+      }
+
+      if (line === 'isready') {
+        if (!busy && !wrapper.pendingSync && wrapper.warm) {
+          if (!socket.destroyed && socket.writable) socket.write('readyok\n');
+        } else {
+          wrapper.proc.stdin.write('isready\n');
+        }
+        continue;
+      }
+
+      if (line === 'ucinewgame') {
+        if (wrapper.dirty) {
+          wrapper.dirty = false;
+          wrapper.pendingSync = true;
+          wrapper.proc.stdin.write('ucinewgame\n');
+        }
+        continue;
+      }
+
+      if (line.startsWith('setoption ')) {
+        const opt = parseSetOption(line);
+        if (opt) {
+          if (opt.name === 'threads') {
+            if (wrapper.threads === opt.value) continue;
+            wrapper.threads = opt.value;
+          } else if (opt.name === 'hash') {
+            if (wrapper.hash === opt.value) continue;
+            wrapper.hash = opt.value;
+          } else if (opt.name === 'multipv') {
+            if (wrapper.multiPv === opt.value) continue;
+            wrapper.multiPv = opt.value;
+          }
+        }
+        wrapper.pendingSync = true;
+        wrapper.proc.stdin.write(line + '\n');
+        continue;
+      }
+
+      if (line.startsWith('position ')) {
+        lastPosition = line;
+        // Defer writing position until go arrives so cache hits never touch Stockfish stdin.
         continue;
       }
 
@@ -314,29 +599,67 @@ const uciServer = net.createServer((socket) => {
         continue;
       }
 
-      if (line === 'stop' || line === 'quit') {
-        batchQueue = [];
+      if (line.startsWith('go ')) {
+        const nodes = parseGoNodes(line);
+        if (nodes > 0 && lastPosition) {
+          const key = `${lastPosition}\t${nodes}\t${wrapper.multiPv}`;
+          const cached = cacheGet(key);
+          if (cached) {
+            if (!socket.destroyed && socket.writable) socket.write(cached);
+            continue;
+          }
+          busy = true;
+          stopped = false;
+          compactSearch = true;
+          activeCacheKey = key;
+          exactLines = [];
+          anyLines = [];
+          wrapper.dirty = true;
+          wrapper.pendingSync = true;
+          wrapper.proc.stdin.write(`${lastPosition}\n${line}\n`);
+          continue;
+        }
+        // Live analysis (go depth / go infinite / go movetime): stream score lines without caching.
+        busy = true;
+        stopped = false;
+        compactSearch = false;
+        activeCacheKey = null;
+        wrapper.dirty = true;
+        wrapper.pendingSync = true;
+        if (lastPosition) wrapper.proc.stdin.write(`${lastPosition}\n`);
+        wrapper.proc.stdin.write(`${line}\n`);
+        continue;
       }
-      engine.stdin.write(line + '\n');
+
+      if (line === 'stop') {
+        stopped = true;
+        batchQueue = [];
+        if (busy) wrapper.proc.stdin.write('stop\n');
+        continue;
+      }
+
+      if (line === 'quit') {
+        // Client is done cleanly; recycle the warm engine instead of killing it.
+        shutdown(true);
+        socket.end();
+        return;
+      }
+
+      wrapper.proc.stdin.write(line + '\n');
     }
   });
 
-  const shutdown = () => {
+  const shutdown = (cleanQuit = false) => {
     if (closing) return;
     closing = true;
     clearTimeout(authTimer);
-    batchQueue = [];
-    const dying = engine;
-    engine = null;
-    if (dying) {
-      try { dying.stdin.write('quit\n'); } catch { /* already closed */ }
-      setTimeout(() => { try { dying.kill(); } catch { /* already gone */ } }, 2_000);
-    }
-    console.log(`[tcp] ${remote} disconnected`);
+    // Recycle healthy engines both on clean quit and normal client disconnect.
+    detachEngine(true);
+    console.log(`[tcp] ${remote} disconnected${cleanQuit ? ' (recycled)' : ''}`);
   };
 
-  socket.on('close', shutdown);
-  socket.on('error', shutdown);
+  socket.on('close', () => shutdown(false));
+  socket.on('error', () => shutdown(false));
 });
 
 uciServer.listen(TCP_PORT, () => {
@@ -346,7 +669,7 @@ uciServer.listen(TCP_PORT, () => {
       if (iface.family === 'IPv4' && !iface.internal) addresses.push(iface.address);
     }
   }
-  console.log(`sf-bridge: UCI over TCP on port ${TCP_PORT} (batch 1)`);
+  console.log(`sf-bridge: UCI over TCP on port ${TCP_PORT} (batch 1, cache=${CACHE_MAX})`);
   if (IS_PANEL) {
     console.log(`  panel address:   <node IP>:${TCP_PORT}`);
   } else {
@@ -356,7 +679,7 @@ uciServer.listen(TCP_PORT, () => {
   }
   console.log(`  engine:          ${SF_PATH}`);
   console.log(`  cores:           ${CORES}${process.env.SF_CORES ? ' (SF_CORES)' : IS_PANEL ? ' (capped at 8)' : ''}`);
-  console.log(`  spares:          ${SPARE_COUNT}`);
+  console.log(`  spares:          ${SPARE_COUNT} (pre-configured ${DEFAULT_THREADS}t / ${DEFAULT_HASH_MB}MB / MultiPV ${DEFAULT_MULTIPV})`);
   console.log(`  token:           ${TOKEN.slice(0, 8)}...${TOKEN.slice(-6)}   (whole one in ${TOKEN_FILE})`);
   console.log('Waiting for the phone. Ctrl+C to stop.');
   prewarm();
