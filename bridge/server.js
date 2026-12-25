@@ -684,3 +684,11 @@ uciServer.listen(TCP_PORT, () => {
   console.log('Waiting for the phone. Ctrl+C to stop.');
   prewarm();
 });
+
+function gracefulExit() {
+  uciServer.close();
+  while (spares.length > 0) terminateEngine(spares.pop());
+  process.exit(0);
+}
+process.on('SIGINT', gracefulExit);
+process.on('SIGTERM', gracefulExit);
