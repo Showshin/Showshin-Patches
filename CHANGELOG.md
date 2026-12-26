@@ -1,3 +1,15 @@
+# [1.21.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.21.0) (2026-12-26)
+
+### Highlights
+
+* **Tricky (`!?`) moves (Beta):** added Chess.com-style **Tricky (`!?`)** tactical trap & bait detection to Phone and PC Stockfish Game Reviews (toggleable under **Great and Brilliant moves**). Uses Elo-adjusted thresholds across 4 concrete tactical motifs (Poisoned Bait, Direct Fork + forced reply, Mate Threat M1/M2, Hidden Non-Kick Trap / 1-Move Fork Threat) on a warm post-pass worker with ultra-low false positives, wiring directly into Chess.com's native purple `!?` badge, 12-slot `MovesTally`, eval chart dot, and sound effect.
+* **Smart WCAG accent contrast:** switched `UiKit.contrast()` from raw YIQ to WCAG 2.1 relative luminance (`L > 0.46`) so Chess.com green (`#81B64C`), Sunset, Ocean, Royal purple, Ruby, Rose, Teal, and Slate use crisp bold white text/icons, while genuinely bright accents (`Gold`, `Ice`, pastel/yellow/white) automatically keep dark `#191815` ink and matching ripples.
+* **100% 10-language localization parity (315/315 keys):** fixed 7 missing keys across 8 locales, removed 1 duplicate in Vietnamese, and localized remaining hardcoded strings (`games` counter, `AppLog` size summary, Lichess Puzzles Elo slider live drag, Discord, Network Scan, Bottom bar, Benchmark header, and Crash screen).
+
+### Bug Fixes
+
+* **Chessigma submit `429` & WebView copy fix:** added a 24-game URL LRU cache, `Prefer IPv4` support (`Network.openConnection`), `Retry-After` backoff on HTTP `429`, automatic zero-API fallback to Chessigma's `/tools/analysis?pgn=...` deep link instead of dumping to the homepage, fixed `preparePgn()` blank-line header corruption, and bridged `navigator.clipboard.writeText()` to Android `ClipboardManager` so in-page **Copy FEN / PGN** buttons work inside WebView.
+
 # [1.20.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.20.0) (2026-12-26)
 
 ### Highlights

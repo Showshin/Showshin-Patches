@@ -139,7 +139,7 @@ public final class Features {
             "Finds sf-bridge on your Wi-Fi.",
             PAGE_NETWORK_SCAN, Features::networkScanPatched),
         new Feature(GREAT_MOVES, "Games", "glyph_element_star_hollow", "Great and Brilliant moves analysis",
-            "Marks Great (!) and Brilliant (!!).",
+            "Marks Great (!), Brilliant (!!) and Tricky (!? Beta).",
             PAGE_GREAT_MOVES, Features::greatMovesPatched),
         new Feature(DISCORD, "Social", "glyph_message_bubble_fill_pair", "Discord Rich Presence",
             "What you are doing, on your Discord profile.",
