@@ -1,0 +1,75 @@
+name: Build SF19 Lite & Full (Android Benchmark)
+
+on:
+  push:
+    branches:
+      - exp/stockfish-lite-bench
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: sf19-lite-arm64
+            variant: lite
+            arch: armv8
+          - name: sf19-lite-x86_64
+            variant: lite
+            arch: x86-64-modern
+          - name: sf19-full-x86_64
+            variant: full
+            arch: x86-64-modern
+
+    steps:
+      - name: Setup Android NDK toolchain
+        run: |
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME}}"
+          echo "Using NDK: $NDK_DIR"
+          TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "$TOOLCHAIN" >> "$GITHUB_PATH"
+          ls -la "$TOOLCHAIN" | grep -E "android29-clang\+\+|llvm-strip|llvm-objcopy" | head -n 10
+
+      - name: Checkout Stockfish 19 (edb0d9db)
+        run: |
+          git clone --no-checkout https://github.com/official-stockfish/Stockfish.git sf
+          cd sf
+          git fetch --depth 1 origin edb0d9db6731067ec50ce619ff372b463bc4dd5d
+          git checkout edb0d9db6731067ec50ce619ff372b463bc4dd5d
+
+      - name: Apply Lichess sf_19_smallnet patch (lite only)
+        if: matrix.variant == 'lite'
+        run: |
+          curl -fSL -o smallnet.patch \
+            "https://raw.githubusercontent.com/lichess-org/stockfish-web/master/patches/sf_19_smallnet/0001-simple-mirrored-piece-square-features.patch"
+          cd sf
+          git apply ../smallnet.patch
+          curl -fSL -o src/nn-61e7af4bb97d.nnue \
+            "https://tests.stockfishchess.org/api/nn/nn-61e7af4bb97d.nnue"
+          ls -lh src/nn-61e7af4bb97d.nnue
+
+      - name: Download official SF19 net (full only)
+        if: matrix.variant == 'full'
+        run: |
+          cd sf/src
+          make net
+          ls -lh nn-*.nnue
+
+      - name: Build Android binary (${{ matrix.name }})
+        run: |
+          cd sf/src
+          make -j$(nproc) build ARCH=${{ matrix.arch }} COMP=ndk
+          make strip ARCH=${{ matrix.arch }} COMP=ndk
+          mkdir -p ../../out
+          cp stockfish "../../out/${{ matrix.name }}"
+          ls -lh "../../out/${{ matrix.name }}"
+          sha256sum "../../out/${{ matrix.name }}" | tee "../../out/${{ matrix.name }}.sha256"
+          file "../../out/${{ matrix.name }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: out/${{ matrix.name }}*
+          retention-days: 7
