@@ -11,9 +11,8 @@ private const val ANDROID_NAMESPACE = "http://schemas.android.com/apk/res/androi
 @Suppress("unused")
 val debuggablePatch = patch(
     name = "Enable debugging",
-    description = "Marks the app debuggable in AndroidManifest.xml so local testing tools " +
-        "(Tinydroid uiautomator, adb run-as, and input injection) work. Keep disabled for " +
-        "public release builds.",
+    description = "Marks the app debuggable in AndroidManifest.xml for local development and " +
+        "debugging (adb run-as and inspector tools). Keep disabled for daily use.",
     default = false,
 ) {
     compatibleWith(Constants.COMPATIBILITY)

@@ -459,7 +459,7 @@
     },
     {
       "name": "Enable debugging",
-      "description": "Marks the app debuggable in AndroidManifest.xml so local testing tools (Tinydroid uiautomator, adb run-as, and input injection) work. Keep disabled for public release builds.",
+      "description": "Marks the app debuggable in AndroidManifest.xml for local development and debugging (adb run-as and inspector tools). Keep disabled for daily use.",
       "default": false,
       "category": null,
       "dependencies": [],

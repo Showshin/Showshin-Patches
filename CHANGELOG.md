@@ -17,7 +17,7 @@
   * **Offloaded main-thread I/O & SQLite:** replaced `ORDER BY RANDOM()` full-table scans in `PuzzleStore` with O(1) indexed offset sampling + batched transactions, moved Lichess puzzle DB checks, `TrainMemory` saves, and `DiscordGateway` socket I/O off the main thread, and added in-memory caches for `MistakeBook`, `SavedReviews`, `AccountVault`, and `TrainHub`.
   * **Memory & lifecycle leak fixes:** fixed `Arcade` / `ArcadeLayer` View & infinite `ValueAnimator` retention on detach, switched `MoveDots` caches to `WeakReference`, cleared `LichessPuzzles` session references on exit, cleaned up `ChessBirdActivity`'s `ServiceWorkerClient`, and properly destroyed `LichessLoginScreen`'s `WebView`.
   * **Mistake classification fixes:** fixed middlegame mistakes being misclassified as Endgame when games end before an endgame (`endStart == -1`), and fixed line-2 mate eval clamping in `RecentGamesHarvester`.
-* **Optional `Enable debugging` patch (`default = false`):** opt-in patch for developers/testers needing `android:debuggable="true"` on emulators like Tinydroid.
+* **Optional `Enable debugging` patch (`default = false`):** opt-in patch for developers/testers needing `android:debuggable="true"` for local debugging.
 
 ### UI & Translations
 
