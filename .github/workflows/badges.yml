@@ -9,7 +9,7 @@ on:
       - 'patches-list.json'
       - '.github/workflows/badges.yml'
   schedule:
-    - cron: '0 */6 * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -145,13 +145,22 @@ jobs:
           console.log('Generated pills:', { releaseTag, totalDl: fmtNum(totalDl), patchCount });
           EOF
 
-      - name: Publish to orphan badges branch
+      - name: Publish to orphan badges branch (only if changed)
         run: |
+          REMOTE="https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          mkdir -p prev-badges
+          if git clone --depth 1 --branch badges "$REMOTE" prev-badges 2>/dev/null; then
+            rm -rf prev-badges/.git
+            if diff -qr dist-badges prev-badges >/dev/null 2>&1; then
+              echo "Badges unchanged — skipping push."
+              exit 0
+            fi
+          fi
           cd dist-badges
           git init -b badges
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add .
           git commit -m "chore: update README badges"
-          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git remote add origin "$REMOTE"
           git push --force origin badges
