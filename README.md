@@ -16,7 +16,6 @@
 
 <p>
   <a href="https://morphe.software/add-source?github=Showshin/Showshin-Patches"><img alt="Add to Morphe" src="assets/btn-morphe.svg"></a>&nbsp;
-  <a href="https://github.com/Showshin/Showshin-Patches/releases/latest"><img alt="Latest Release" src="assets/btn-release.svg"></a>&nbsp;
   <a href="CHANGELOG.md"><img alt="Changelog" src="assets/btn-changelog.svg"></a>
 </p>
 
