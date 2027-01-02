@@ -57,10 +57,6 @@ final class Sprites {
             return Math.max(1, (int) Math.ceil(b.getWidth() / (float) b.getHeight()));
         }
 
-        long duration() {
-            return Math.round(frames() * 1000 / FPS);
-        }
-
         static int frameAt(long elapsed) {
             return elapsed <= 0 ? 0 : (int) (elapsed * FPS / 1000);
         }

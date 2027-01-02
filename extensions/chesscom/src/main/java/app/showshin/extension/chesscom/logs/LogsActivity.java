@@ -87,16 +87,24 @@ public final class LogsActivity extends Activity {
         TextView copy = UiKit.secondaryButton(this, Strings.t("Copy"));
         LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         copyParams.setMarginEnd(dp(8));
-        copy.setOnClickListener(view -> {
-            copy(shown);
-            Toast.makeText(this, Strings.t("Copied"), Toast.LENGTH_SHORT).show();
-        });
+        copy.setOnClickListener(view -> new Thread(() -> {
+            String all = AppLog.full();
+            String out = all.isEmpty() ? shown : all;
+            runOnUiThread(() -> {
+                copy(out);
+                Toast.makeText(this, Strings.t("Copied"), Toast.LENGTH_SHORT).show();
+            });
+        }, "morphe-logs-copy").start());
         buttons.addView(copy, copyParams);
 
         TextView share = UiKit.cta(this, Strings.t("Share"), Accent.current());
         LinearLayout.LayoutParams shareParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         shareParams.setMarginEnd(dp(8));
-        share.setOnClickListener(view -> share(shown));
+        share.setOnClickListener(view -> new Thread(() -> {
+            String all = AppLog.full();
+            String out = all.isEmpty() ? shown : all;
+            runOnUiThread(() -> share(out));
+        }, "morphe-logs-share").start());
         buttons.addView(share, shareParams);
 
         TextView refresh = UiKit.secondaryButton(this, Strings.t("Refresh"));
@@ -138,16 +146,20 @@ public final class LogsActivity extends Activity {
     }
 
     private void copy(String value) {
-        ClipboardManager manager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        if (manager != null) manager.setPrimaryClip(ClipData.newPlainText("Chess.com logs", value));
+        try {
+            ClipboardManager manager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (manager != null) manager.setPrimaryClip(ClipData.newPlainText("Chess.com logs", AppLog.clipSafe(value)));
+        } catch (Throwable ignored) {}
     }
 
     private void share(String value) {
-        Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType("text/plain");
-        send.putExtra(Intent.EXTRA_SUBJECT, "Chess.com logs");
-        send.putExtra(Intent.EXTRA_TEXT, value);
-        startActivity(Intent.createChooser(send, Strings.t("Share the log")));
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, "Chess.com logs");
+            send.putExtra(Intent.EXTRA_TEXT, AppLog.clipSafe(value));
+            startActivity(Intent.createChooser(send, Strings.t("Share the log")));
+        } catch (Throwable ignored) {}
     }
 
     private int dp(int value) {

@@ -9,7 +9,7 @@ import java.util.List;
  * modules/analyse AccuracyPercent.scala), scalachess (eval WinPercent) and scalalib (Maths).
  * Scores are the engine's white-POV pawns, with a forced mate as +/-(MATE_SCORE - n).
  */
-final class LichessMath {
+public final class LichessMath {
     // Move classifications as chess.com's review reads them.
     static final String BOOK = "book";
     static final String BEST = "best";
@@ -201,7 +201,7 @@ final class LichessMath {
      * scalachess's Divider: the ply the middlegame starts at and the ply the endgame starts at
      * (-1 for none), from the position before every ply and after the last one.
      */
-    static int[] division(String[] fens) {
+    public static int[] division(String[] fens) {
         int middle = -1, end = -1;
         for (int i = 0; i < fens.length && middle < 0; i++) {
             char[] board = squares(fens[i]);

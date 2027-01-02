@@ -33,6 +33,8 @@ public final class ArcadePreview extends View {
     /** chess.com's own pieces (each image holds the piece at full size on top, smaller ones below). */
     private final Bitmap knight = piece("wn"), pawn = piece("bp");
     private final long started = AnimationUtils.currentAnimationTimeMillis();
+    private int lightSquare = 0xFFEDEED1;
+    private int darkSquare = 0xFF779952;
 
     public ArcadePreview(Context context) {
         super(context);
@@ -47,15 +49,28 @@ public final class ArcadePreview extends View {
         victim.setTextAlign(Paint.Align.CENTER);
         note.setColor(0xFFB4B2B0);
         note.setTextAlign(Paint.Align.CENTER);
+        refreshBoardColors();
         Sprites.prepare();
+    }
+
+    private void refreshBoardColors() {
+        boolean custom = BoardColors.enabled();
+        lightSquare = custom ? BoardColors.light() : 0xFFEDEED1;
+        darkSquare = custom ? BoardColors.dark() : 0xFF779952;
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        refreshBoardColors();
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
         float size = Math.min(getWidth() / (float) FILES, getHeight() / (float) RANKS);
         float left = (getWidth() - size * FILES) / 2, top = (getHeight() - size * RANKS) / 2;
-        int light = BoardColors.enabled() ? BoardColors.light() : 0xFFEDEED1;
-        int dark = BoardColors.enabled() ? BoardColors.dark() : 0xFF779952;
+        int light = lightSquare;
+        int dark = darkSquare;
         for (int rank = 0; rank < RANKS; rank++) {
             for (int file = 0; file < FILES; file++) {
                 board.setColor((file + rank) % 2 == 1 ? light : dark);
@@ -85,11 +100,13 @@ public final class ArcadePreview extends View {
                 : Math.max(0f, 1f - (inMove - Arcade.MOVE_MS * Arcade.CAPTURE_DELAY) / 150f);
             if (shrink > 0) drawPiece(canvas, pawn, "♟", toX, toY, size * shrink, victim, null);
         }
+        boolean burstActive = false;
         if (ready) {
             // Under the piece: square fill after landing, capture burst, trail.
-            long landed = inMove - Math.round(Arcade.MOVE_MS * Arcade.MOVE_LANDS);
-            if (landed >= 0) burst(canvas, Sprites.squareFill(true), landed, toX, toY, size);
-            if (capture) burst(canvas, Sprites.CAPTURE, inMove - Math.round(Arcade.MOVE_MS * Arcade.CAPTURE_DELAY), toX, toY, size);
+            long landed = inMove - Math.round(Arcade.MOVE_MS * Arcade.CAPTURE_DELAY);
+            long fillElapsed = inMove - Math.round(Arcade.MOVE_MS * Arcade.MOVE_LANDS);
+            if (fillElapsed >= 0 && burst(canvas, Sprites.squareFill(true), fillElapsed, toX, toY, size)) burstActive = true;
+            if (capture && burst(canvas, Sprites.CAPTURE, landed, toX, toY, size)) burstActive = true;
             if (t < 1f) trail(canvas, t, fromX, fromY, toX, toY, x, y, size);
         }
         drawPiece(canvas, knight, "♞", x, y, size * scale, piece, outline);
@@ -97,15 +114,20 @@ public final class ArcadePreview extends View {
             note.setTextSize(size * 0.2f);
             canvas.drawText("Loading the Arcade effects from chess.com…", getWidth() / 2f, top + size * RANKS - size * 0.1f, note);
         }
-        postInvalidateOnAnimation();
+        if (!ready || t < 1f || burstActive) {
+            postInvalidateOnAnimation();
+        } else {
+            postInvalidateDelayed(Math.max(16L, cycle - inMove));
+        }
     }
 
-    private void burst(Canvas canvas, Sprites.Sheet sheet, long elapsed, float x, float y, float size) {
-        if (elapsed < 0 || sheet.bitmap == null) return;
+    private boolean burst(Canvas canvas, Sprites.Sheet sheet, long elapsed, float x, float y, float size) {
+        if (elapsed < 0 || sheet.bitmap == null) return false;
         int frame = Sprites.Sheet.frameAt(elapsed);
-        if (frame >= sheet.frames()) return;
+        if (frame >= sheet.frames()) return false;
         rect.set(x - size / 2, y - size / 2, x + size / 2, y + size / 2);
         sheet.draw(canvas, frame, rect, sprite);
+        return true;
     }
 
     private void trail(Canvas canvas, float t, float fromX, float fromY, float toX, float toY, float headX, float headY, float size) {

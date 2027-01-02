@@ -110,11 +110,7 @@ private const val RATING_HISTORY_41031 = "Lcom/chess/features/puzzles/rated/ui/r
 private const val RATING_POINT_41031 = "Lcom/chess/features/puzzles/rated/ui/s;"
 private const val SETTINGS_LOADED_41031 = "Lcom/chess/features/puzzles/rated/t\$m0;"
 private const val STATS_LOADED_41031 = "Lcom/chess/features/puzzles/rated/t\$r0;"
-// 4.10.40 grew the hub state to 19 parameters (g0, user k0, path j0), moved path stats to q3,
-// moved Classic layout to y0$a (graph t, point u) and screen states to r$n0 / r$s0.
-private const val HUB_STATE_41040 = "Lcom/chess/features/puzzles/home/ui/g0;"
-private const val HUB_PATH_41040 = "Lcom/chess/features/puzzles/home/ui/j0;"
-private const val HUB_USER_41040 = "Lcom/chess/features/puzzles/home/ui/k0;"
+// 4.10.40 moved path stats to q3, Classic layout to y0$a (graph t, point u) and screen states to r$n0 / r$s0.
 private const val CLASSIC_STATE_41040 = "Lcom/chess/features/puzzles/rated/ui/y0\$a;"
 private const val RATING_HISTORY_41040 = "Lcom/chess/features/puzzles/rated/ui/t;"
 private const val RATING_POINT_41040 = "Lcom/chess/features/puzzles/rated/ui/u;"

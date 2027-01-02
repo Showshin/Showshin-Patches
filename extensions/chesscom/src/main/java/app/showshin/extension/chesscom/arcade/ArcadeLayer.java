@@ -31,6 +31,7 @@ final class ArcadeLayer extends View {
     private Boolean dragWhite;
     private View dragged;
     private ValueAnimator pulse;
+    private float cachedSquareSize;
 
     ArcadeLayer(ViewGroup pieceView, boolean above) {
         super(pieceView.getContext());
@@ -39,6 +40,24 @@ final class ArcadeLayer extends View {
         setWillNotDraw(false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         outline.setStyle(Paint.Style.STROKE);
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        cachedSquareSize = w > 0 ? w / 8f : 0f;
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        if (pulse != null) {
+            pulse.cancel();
+            pulse = null;
+        }
+        dragged = null;
+        hoverSquare = Board.NONE;
+        effects.clear();
     }
 
     void add(Effect effect) {
@@ -106,7 +125,7 @@ final class ArcadeLayer extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        float size = Arcade.squareSize(pieceView);
+        float size = cachedSquareSize > 0f ? cachedSquareSize : Arcade.squareSize(pieceView);
         if (size <= 0) return;
         boolean flip = Arcade.flip(pieceView);
         long now = now();

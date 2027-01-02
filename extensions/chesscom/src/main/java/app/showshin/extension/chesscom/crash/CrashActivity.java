@@ -22,6 +22,7 @@ import android.widget.Toast;
 import java.net.URLEncoder;
 
 import app.showshin.extension.chesscom.UiKit;
+import app.showshin.extension.chesscom.logs.AppLog;
 import app.showshin.extension.chesscom.settings.Strings;
 import app.showshin.extension.chesscom.theme.Accent;
 
@@ -91,15 +92,38 @@ public final class CrashActivity extends Activity {
         TextView report = UiKit.cta(this, Strings.t("Report a bug"), Accent.current());
         LinearLayout.LayoutParams reportParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f);
         report.setOnClickListener(view -> {
-            copy(details);
-            String url = ISSUES;
-            try {
-                url += "?title=" + URLEncoder.encode("[Crash] ", "UTF-8");
-            } catch (Throwable ignored) {
-                // Plain link still works.
-            }
-            Toast.makeText(this, Strings.t("Copied. Paste it into the report."), Toast.LENGTH_LONG).show();
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            report.setEnabled(false);
+            report.setText(Strings.t("Uploading full log…"));
+            new Thread(() -> {
+                String fullLog = AppLog.full();
+                String payload = "=== CRASH TRACE ===\n" + details
+                    + (fullLog.isEmpty() ? "" : "\n\n=== FULL APP LOG ===\n" + fullLog);
+                String logUrl = AppLog.uploadFullLog(payload);
+                runOnUiThread(() -> {
+                    report.setEnabled(true);
+                    report.setText(Strings.t("Report a bug"));
+                    copy(payload);
+                    StringBuilder body = new StringBuilder();
+                    body.append("### Crash\n```\n")
+                        .append(details.length() > 1400 ? details.substring(0, 1400) + "\n..." : details)
+                        .append("\n```");
+                    if (logUrl != null) {
+                        int kb = Math.max(1, (payload.length() + 1023) / 1024);
+                        body.append("\n\n**Full crash & app log (").append(kb).append(" KB):** ").append(logUrl);
+                    } else {
+                        body.append("\n\n_(Full crash & app log copied to clipboard — please paste here)_");
+                    }
+                    String url = ISSUES;
+                    try {
+                        url += "?labels=bug&title=" + URLEncoder.encode("[Crash] ", "UTF-8")
+                            + "&body=" + URLEncoder.encode(body.toString(), "UTF-8");
+                    } catch (Throwable ignored) {}
+                    Toast.makeText(this,
+                        Strings.t(logUrl != null ? "Full log uploaded and attached." : "Full report copied to clipboard."),
+                        Toast.LENGTH_LONG).show();
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                });
+            }, "morphe-crash-upload").start();
         });
         buttons.addView(report, reportParams);
 
@@ -121,8 +145,10 @@ public final class CrashActivity extends Activity {
     }
 
     private void copy(String value) {
-        ClipboardManager manager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        if (manager != null) manager.setPrimaryClip(ClipData.newPlainText("Chess.com crash", value));
+        try {
+            ClipboardManager manager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (manager != null) manager.setPrimaryClip(ClipData.newPlainText("Chess.com crash", AppLog.clipSafe(value)));
+        } catch (Throwable ignored) {}
     }
 
     private int dp(int value) {

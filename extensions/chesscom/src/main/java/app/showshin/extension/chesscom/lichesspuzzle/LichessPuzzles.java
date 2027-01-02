@@ -162,7 +162,9 @@ public final class LichessPuzzles {
     public static int onBigButton() {
         if (solving || !enabled()) return SOLVE_PUZZLES;
         Context app = Utils.context();
-        if (app == null || !PuzzleStore.get(app).any()) {
+        int[] cached = counts;
+        boolean hasPuzzles = cached != null ? cached[0] > 0 : (app != null && PuzzleStore.get(app).any());
+        if (app == null || !hasPuzzles) {
             Context context = Utils.topActivity();
             if (context == null) context = app;
             if (context == null) return HANDLED;
@@ -176,6 +178,14 @@ public final class LichessPuzzles {
         freezeActive = frozenPath != null || frozenUser != null;
         unfreezeAt = Long.MAX_VALUE;
         return LICHESS_PUZZLES;
+    }
+
+    private static void clearSession() {
+        active = false;
+        sessionRouter = null;
+        sessionMethod = null;
+        sessionActivity = null;
+        sessionTarget = null;
     }
 
     /** Enters the session only once the puzzle screen is actually opening. */
@@ -372,7 +382,7 @@ public final class LichessPuzzles {
     private static void endSessionIfFinishing(Activity activity) {
         if (isPuzzle(activity) && activity.isFinishing() && isVisiblePuzzle(activity)
             && SystemClock.uptimeMillis() > keepAliveUntil) {
-            active = false;
+            clearSession();
         }
     }
 
@@ -416,7 +426,7 @@ public final class LichessPuzzles {
         Activity resumed = Utils.resumedActivity();
         if (active && !puzzleVisible && resumed != null && isHub(resumed)
             && SystemClock.uptimeMillis() >= keepAliveUntil) {
-            active = false;
+            clearSession();
             Utils.log("Lichess session: ended at the hub");
         }
     }
@@ -470,7 +480,7 @@ public final class LichessPuzzles {
                     // A normal finish is already handled at pause; this covers a screen that was
                     // created and torn down without being paused (an abandoned launch).
                     hidePuzzle(activity);
-                    if (SystemClock.uptimeMillis() > keepAliveUntil) active = false;
+                    if (SystemClock.uptimeMillis() > keepAliveUntil) clearSession();
                 }
             }
 
@@ -499,7 +509,7 @@ public final class LichessPuzzles {
                     // replacement exists, so wait for the window instead of ending the hand-off.
                     if (active) {
                         if (SystemClock.uptimeMillis() > keepAliveUntil) {
-                            active = false;
+                            clearSession();
                             Utils.log("Lichess session: ended at the hub");
                         } else {
                             endSessionAtHubLater();
@@ -519,7 +529,7 @@ public final class LichessPuzzles {
     private static void solve() {
         Object target = listener.get();
         if (target == null) return;
-        active = false;
+        clearSession();
         solving = true;
         try {
             target.getClass().getMethod(solveMethod()).invoke(target);
@@ -584,7 +594,7 @@ public final class LichessPuzzles {
     public static void onGuestPuzzles(Object repository) {
         if (!active) return;
         boolean fresh = freshQueue;
-        new Thread(() -> {
+        STORE_WORK.execute(() -> {
             Context context = Utils.context();
             if (context == null) return;
             PuzzleStore store = PuzzleStore.get(context);
@@ -592,7 +602,7 @@ public final class LichessPuzzles {
             boolean given = give(repository, store, BATCH);
             // Only a session whose first insert worked has emptied the queue; otherwise retry.
             if (fresh && cleared && given) freshQueue = false;
-        }, "MorpheLichessPuzzles").start();
+        });
     }
 
     /**
@@ -757,7 +767,7 @@ public final class LichessPuzzles {
                 record(after.rating);
                 save(after);
                 count(correct ? SOLVED : FAILED);
-                give(repository, store, 1);
+                STORE_WORK.execute(() -> give(repository, store, 1));
             }
 
             int newRating = (int) Math.round(after.rating);

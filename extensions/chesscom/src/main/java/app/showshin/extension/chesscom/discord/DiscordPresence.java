@@ -110,8 +110,8 @@ public final class DiscordPresence {
         return application != null
             && Features.discordPatched()
             && Features.isEnabled(Features.DISCORD)
-            && DiscordApp.configured(application)
-            && DiscordAuth.linked();
+            && DiscordAuth.linked()
+            && DiscordApp.configured(application);
     }
 
     private static void send() {

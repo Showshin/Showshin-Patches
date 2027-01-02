@@ -2,7 +2,6 @@ package app.showshin.extension.chesscom.settings;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ComposeShader;

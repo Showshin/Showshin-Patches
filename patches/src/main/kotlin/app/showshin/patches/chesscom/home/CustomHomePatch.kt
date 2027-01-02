@@ -152,13 +152,6 @@ val customHomePatch = bytecodePatch(
     }
 }
 
-/** What a class's toString() prints first, or null. */
-context(context: app.morphe.patcher.patch.BytecodePatchContext)
-private fun printedName(type: String): String? =
-    context.classDefByOrNull { it.type == type }?.methods?.firstOrNull { it.name == "toString" }
-        ?.implementation?.instructions?.firstOrNull { it.opcode == Opcode.CONST_STRING }
-        ?.let { ((it as ReferenceInstruction).reference as StringReference).string }
-
 /** The redesign section a class prints, wherever in its toString the prefix sits. */
 context(context: app.morphe.patcher.patch.BytecodePatchContext)
 private fun sectionPrefix(type: String): String? =

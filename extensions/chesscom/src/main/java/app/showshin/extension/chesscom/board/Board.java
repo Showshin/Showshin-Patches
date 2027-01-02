@@ -2,6 +2,8 @@ package app.showshin.extension.chesscom.board;
 
 import java.lang.reflect.Method;
 import java.util.Iterator;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -15,12 +17,18 @@ import kotlin.sequences.Sequence;
 public final class Board {
     public static final int NONE = -1;
 
-    private static final Pattern SQUARE = Pattern.compile("([a-hA-H])R?([1-8])");
     private static final Pattern PIECE = Pattern.compile("Piece\\((WHITE|BLACK) (PAWN|KNIGHT|BISHOP|ROOK|QUEEN|KING)\\)");
     private static final Pattern MOVE = Pattern.compile(
         "from=([^,]+), to=([^,]+), piece=(Piece\\([^)]*\\)), capturedPiece=(Piece\\([^)]*\\)|null), isEnPassant=(true|false)");
     private static final Pattern SQUARE_PIECE = Pattern.compile("square=([^,]+), piece=(Piece\\([^)]*\\))");
-    private static final Pattern HINT = Pattern.compile("square=([^,]+), isCapture=(true|false)");
+    private static final Map<Class<?>, Method> PIECES_METHODS = new ConcurrentHashMap<>();
+    private static final Method MISSING_METHOD;
+
+    static {
+        Method sentinel = null;
+        try { sentinel = Object.class.getMethod("toString"); } catch (Throwable ignored) {}
+        MISSING_METHOD = sentinel;
+    }
 
     public static final class Move {
         public int from, to;
@@ -42,11 +50,22 @@ public final class Board {
 
     public static int square(Object square) {
         if (square == null) return NONE;
-        Matcher matcher = SQUARE.matcher(String.valueOf(square));
-        if (!matcher.find()) return NONE;
-        int file = Character.toLowerCase(matcher.group(1).charAt(0)) - 'a';
-        int rank = matcher.group(2).charAt(0) - '1';
-        return file + 8 * rank;
+        String text = String.valueOf(square);
+        int len = text.length();
+        for (int i = 0; i < len - 1; i++) {
+            char c = text.charAt(i);
+            int file;
+            if (c >= 'a' && c <= 'h') file = c - 'a';
+            else if (c >= 'A' && c <= 'H') file = c - 'A';
+            else continue;
+            int j = i + 1;
+            if (j < len && text.charAt(j) == 'R') j++;
+            if (j < len) {
+                char r = text.charAt(j);
+                if (r >= '1' && r <= '8') return file + 8 * (r - '1');
+            }
+        }
+        return NONE;
     }
 
     /** FEN letter of a printed piece, or 0. */
@@ -80,11 +99,16 @@ public final class Board {
 
     /** A legal-move hint: the square, negative when it captures; NONE if unreadable. */
     public static int hint(Object hint) {
-        Matcher matcher = HINT.matcher(String.valueOf(hint));
-        if (!matcher.find()) return NONE;
-        int square = square(matcher.group(1));
+        if (hint == null) return NONE;
+        String text = String.valueOf(hint);
+        int sqPos = text.indexOf("square=");
+        if (sqPos < 0) return NONE;
+        int capPos = text.indexOf(", isCapture=", sqPos + 7);
+        if (capPos < 0) return NONE;
+        int square = square(text.substring(sqPos + 7, capPos));
         if (square == NONE) return NONE;
-        return "true".equals(matcher.group(2)) ? -1 - square : square;
+        boolean capture = text.startsWith("true", capPos + 12);
+        return capture ? -1 - square : square;
     }
 
     /** The pieces of the app's board object by square, or null. */
@@ -110,15 +134,19 @@ public final class Board {
 
     /** The position interface's one method listing its pieces (squares with pieces). */
     private static Method piecesMethod(Class<?> type) {
+        Method cached = PIECES_METHODS.get(type);
+        if (cached != null) return cached == MISSING_METHOD ? null : cached;
         for (Class<?> c = type; c != null; c = c.getSuperclass()) {
             for (Class<?> api : c.getInterfaces()) {
                 for (Method method : api.getMethods()) {
                     if (method.getParameterTypes().length == 0 && Sequence.class.isAssignableFrom(method.getReturnType())) {
+                        PIECES_METHODS.put(type, method);
                         return method;
                     }
                 }
             }
         }
+        PIECES_METHODS.put(type, MISSING_METHOD);
         return null;
     }
 

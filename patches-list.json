@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. It is generated with ./gradlew generatePatchesList for every release. Manually editing this file can break third party tools that use this file.",
-  "version": "1.27.0",
+  "version": "1.28.0",
   "patches": [
     {
       "name": "AMOLED Black",
@@ -458,6 +458,33 @@
       "options": []
     },
     {
+      "name": "Enable debugging",
+      "description": "Marks the app debuggable in AndroidManifest.xml so local testing tools (Tinydroid uiautomator, adb run-as, and input injection) work. Keep disabled for public release builds.",
+      "default": false,
+      "category": null,
+      "dependencies": [],
+      "compatiblePackages": [
+        {
+          "packageName": "com.chess",
+          "name": "Chess.com",
+          "description": null,
+          "apkFileType": null,
+          "appIconColor": "#69923E",
+          "signatures": null,
+          "targets": [
+            {
+              "version": "4.10.40-googleplay",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
       "name": "Find the computer on the network",
       "description": "Adds Find on the network to its own settings page: it sweeps the phone's Wi-Fi and fills in the address sf-bridge answers on, keeps the addresses that worked, and lets a review find the computer by itself when the set address no longer answers. In a guest, office or co-working network the devices are often kept apart, and then nothing is found. Needs Game Review on your computer, from this bundle.",
       "default": true,
@@ -780,6 +807,35 @@
       "options": []
     },
     {
+      "name": "Showshin Train",
+      "description": "Unlocks Chess.com's native Train screen and practice modes when your real Chess.com plan is not Diamond (checked on launch, or override in Settings), keeping Chess.com's own stats and Coach UI while feeding weighted-random forgetting-curve challenges from your Game Review mistakes, offline Lichess puzzles, and built-in drills.",
+      "default": true,
+      "category": null,
+      "dependencies": [
+        "BytecodePatch"
+      ],
+      "compatiblePackages": [
+        {
+          "packageName": "com.chess",
+          "name": "Chess.com",
+          "description": null,
+          "apkFileType": null,
+          "appIconColor": "#69923E",
+          "signatures": null,
+          "targets": [
+            {
+              "version": "4.10.40-googleplay",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
       "name": "Showshin's Patches settings",
       "description": "Adds the Showshin's Patches row at the top of the More tab to configure selected patches and switch the patch UI language live (Auto, English, Tiếng Việt, Русский, Español, 中文, Português, Français, Deutsch, हिन्दी, Bahasa Indonesia) without restarting. Patches you did not select do not show up there. On a root mount the screen opens in a dialog.",
       "default": true,
@@ -811,13 +867,45 @@
       "options": []
     },
     {
+      "name": "Speak moves",
+      "description": "Adds a Speak moves option in Showshin's Patches (off by default) that uses Android's built-in text-to-speech to announce each move played and/or speak a square's coordinate (a1–h8) when you tap it.",
+      "default": true,
+      "category": null,
+      "dependencies": [
+        "BytecodePatch",
+        "BytecodePatch",
+        "BytecodePatch"
+      ],
+      "compatiblePackages": [
+        {
+          "packageName": "com.chess",
+          "name": "Chess.com",
+          "description": null,
+          "apkFileType": null,
+          "appIconColor": "#69923E",
+          "signatures": null,
+          "targets": [
+            {
+              "version": "4.10.40-googleplay",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
       "name": "Stockfish analysis",
       "description": "Stockfish 19 on your phone, offline (64-bit and 32-bit ARM): best-move arrows on finished games, the analysis boards, the game explorer, Game Review (in a Lichess review, on the moves Lichess didn't mark), and optionally against bots (off by default), plus an eval bar where chess.com has none of its own. Never shows in live games or puzzles. On 64-bit ARM, also bundles Stockfish 19 Lite (SmallNet, ~2 MB) — lighter and faster with matching Game Review accuracy (switch between Lite and Full in Showshin's Patches). Patching downloads the official Stockfish 19 (80 MB) from Stockfish's GitHub or a mirror (DNS over HTTPS when the phone can't find github.com), or uses the archive picked in this patch's option, so it needs internet or that file.",
       "default": true,
       "category": null,
       "dependencies": [
         "BytecodePatch",
-        "Patch"
+        "Patch",
+        "BytecodePatch"
       ],
       "compatiblePackages": [
         {

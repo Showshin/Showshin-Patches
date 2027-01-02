@@ -17,6 +17,8 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import app.showshin.extension.chesscom.Utils;
 import kotlin.jvm.functions.Function0;
@@ -29,12 +31,16 @@ import kotlin.jvm.functions.Function1;
 public final class ArrowsChip {
     private static final String TAG = "morphe_arrows_chip";
     private static boolean logged, loggedOff;
+    private static Class<?> cachedActionsClass;
+    private static Field cachedActionsListField;
+    private static Class<?> cachedActionType;
+    private static Constructor<?> cachedActionCtor;
+    private static Class<?> cachedWrapperClass;
+    private static Constructor<?> cachedWrapperCtor;
+    private static final Map<Class<?>, Field> STRING_FIELDS = new ConcurrentHashMap<>();
+    private static final Map<Class<?>, Field> INNER_FIELDS = new ConcurrentHashMap<>();
 
     private ArrowsChip() {}
-
-    public static void attach(Activity activity) {
-        attach(activity, Arrows.gamesEnabled());
-    }
 
     /** The Game Review screen, whose Compose UI has no bottom bar we can add buttons to. */
     public static void attachReviews(Activity activity) {
@@ -62,12 +68,17 @@ public final class ArrowsChip {
             return;
         }
         try {
-            Field field = null;
-            for (Field candidate : actions.getClass().getDeclaredFields()) {
-                if (List.class.isAssignableFrom(candidate.getType())) field = candidate;
+            Class<?> actionsCls = actions.getClass();
+            Field field = cachedActionsClass == actionsCls ? cachedActionsListField : null;
+            if (field == null) {
+                for (Field candidate : actionsCls.getDeclaredFields()) {
+                    if (List.class.isAssignableFrom(candidate.getType())) field = candidate;
+                }
+                if (field == null) throw new IllegalStateException("No actions in " + actionsCls.getName());
+                field.setAccessible(true);
+                cachedActionsClass = actionsCls;
+                cachedActionsListField = field;
             }
-            if (field == null) throw new IllegalStateException("No actions in " + actions.getClass().getName());
-            field.setAccessible(true);
             Object value = field.get(actions);
             if (!(value instanceof List)) return;
             // A single-action state keeps a Collections.singletonList here, which cannot grow.
@@ -89,18 +100,28 @@ public final class ArrowsChip {
             }
             if (!drawing) removeAction(list, ArrowsBar.clearLabel());
 
-            Class<?> type = Class.forName(actionType());
+            Class<?> type = cachedActionType;
+            if (type == null) {
+                type = Class.forName(actionType());
+                cachedActionType = type;
+            }
             // 4.10.23 wraps every action of this bar in a one-field class before the bar draws
             // it; ours have to be wrapped the same way or the bar's cast fails.
             Object first = list.get(0);
             boolean direct = type.isInstance(first);
             Constructor<?> wrapper = null;
             if (!direct) {
-                for (Constructor<?> candidate : first.getClass().getConstructors()) {
-                    Class<?>[] parameters = candidate.getParameterTypes();
-                    if (parameters.length == 1 && parameters[0].isAssignableFrom(type)) wrapper = candidate;
+                Class<?> firstCls = first.getClass();
+                wrapper = cachedWrapperClass == firstCls ? cachedWrapperCtor : null;
+                if (wrapper == null) {
+                    for (Constructor<?> candidate : firstCls.getConstructors()) {
+                        Class<?>[] parameters = candidate.getParameterTypes();
+                        if (parameters.length == 1 && parameters[0].isAssignableFrom(type)) wrapper = candidate;
+                    }
+                    if (wrapper == null) return;
+                    cachedWrapperClass = firstCls;
+                    cachedWrapperCtor = wrapper;
                 }
-                if (wrapper == null) return;
             }
             if (!hasAction(list, ArrowsBar.arrowsLabel())) {
                 add(list, action(type, ArrowsBar.arrowsLabel(), ArrowsBar.arrowsIcon(), ArrowsBar.onArrows()),
@@ -131,9 +152,13 @@ public final class ArrowsChip {
     }
 
     private static Object action(Class<?> type, String label, int icon, Function0<?> onClick) throws Exception {
-        Constructor<?> constructor = type.getConstructor(
-            String.class, Integer.class, Function0.class, Function1.class,
-            boolean.class, boolean.class, int.class);
+        Constructor<?> constructor = cachedActionCtor;
+        if (constructor == null) {
+            constructor = type.getConstructor(
+                String.class, Integer.class, Function0.class, Function1.class,
+                boolean.class, boolean.class, int.class);
+            cachedActionCtor = constructor;
+        }
         return constructor.newInstance(label, Integer.valueOf(icon), onClick, null, true, false, 0x78);
     }
 
@@ -144,16 +169,29 @@ public final class ArrowsChip {
 
     /** The label of a bar action: its only String field, or the one of the action it wraps. */
     private static String labelOf(Object action) {
+        if (action == null) return null;
         String label = stringField(action);
         if (label != null) return label;
-        for (Field field : action.getClass().getDeclaredFields()) {
+        Class<?> cls = action.getClass();
+        Field inner = INNER_FIELDS.get(cls);
+        if (inner != null) {
+            try {
+                Object value = inner.get(action);
+                if (value != null) return stringField(value);
+            } catch (Throwable ignored) {}
+            return null;
+        }
+        for (Field field : cls.getDeclaredFields()) {
             if (field.getType().isPrimitive() || field.getType() == String.class) continue;
             try {
                 field.setAccessible(true);
                 Object value = field.get(action);
                 if (value != null) {
                     label = stringField(value);
-                    if (label != null) return label;
+                    if (label != null) {
+                        INNER_FIELDS.put(cls, field);
+                        return label;
+                    }
                 }
             } catch (Throwable ignored) {
                 // Not readable; keep looking.
@@ -164,12 +202,25 @@ public final class ArrowsChip {
 
     /** A class's only String field. */
     private static String stringField(Object action) {
-        for (Field field : action.getClass().getDeclaredFields()) {
+        Class<?> cls = action.getClass();
+        Field cached = STRING_FIELDS.get(cls);
+        if (cached != null) {
+            try {
+                Object value = cached.get(action);
+                return value instanceof String ? (String) value : null;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+        for (Field field : cls.getDeclaredFields()) {
             if (field.getType() != String.class) continue;
             try {
                 field.setAccessible(true);
                 Object value = field.get(action);
-                if (value instanceof String) return (String) value;
+                if (value instanceof String) {
+                    STRING_FIELDS.put(cls, field);
+                    return (String) value;
+                }
             } catch (Throwable ignored) {
                 return null;
             }
@@ -217,11 +268,11 @@ public final class ArrowsChip {
             root.addView(bar, params);
 
             arrows.setOnClickListener(view -> {
-                ArrowsBar.toggle(root);
+                Arrows.toggleDrawing(root);
                 refresh(activity, arrows, clear);
             });
             clear.setOnClickListener(view -> {
-                ArrowsBar.clearMarks(root);
+                Arrows.clear(root);
                 refresh(activity, arrows, clear);
             });
             refresh(activity, arrows, clear);
@@ -232,9 +283,9 @@ public final class ArrowsChip {
 
     private static void refresh(Activity activity, TextView arrows, TextView clear) {
         View decor = activity.getWindow().getDecorView();
-        boolean drawing = ArrowsBar.isDrawing(decor);
+        boolean drawing = Arrows.drawing(decor);
         arrows.setTextColor(drawing ? 0xFFFFB74D : Color.WHITE);
-        clear.setTextColor(ArrowsBar.hasMarks(decor) ? Color.WHITE : 0x66FFFFFF);
+        clear.setTextColor(Arrows.hasMarks(decor) ? Color.WHITE : 0x66FFFFFF);
     }
 
     private static TextView entry(Context context, String text) {

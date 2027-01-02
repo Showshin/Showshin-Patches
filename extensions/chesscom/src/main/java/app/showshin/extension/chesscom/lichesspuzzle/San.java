@@ -124,6 +124,23 @@ public final class San {
         return sb.toString();
     }
 
+    /** Every legal UCI move at {@code fen} (promotions expand to q/r/b/n). */
+    public static List<String> legalMoves(String fen) {
+        List<String> out = new ArrayList<>();
+        if (fen == null || fen.isEmpty()) return out;
+        try {
+            San position = new San(fen);
+            for (int move : position.legalMoves(position.whiteToMove)) {
+                int from = move / 64, to = move % 64;
+                boolean promotes = Character.toLowerCase(position.board[from]) == 'p' && (to / 8 == 0 || to / 8 == 7);
+                for (char promotion : promotes ? new char[]{'q', 'r', 'b', 'n'} : new char[]{0}) {
+                    out.add(name(from) + name(to) + (promotion != 0 ? String.valueOf(promotion) : ""));
+                }
+            }
+        } catch (RuntimeException ignored) {}
+        return out;
+    }
+
     /** Terminal status of a FEN, without generating the rest of the moves once one is legal. */
     public static Outcome outcome(String fen) {
         try {
@@ -205,7 +222,16 @@ public final class San {
     }
 
     private static String clean(String san) {
-        return san == null ? "" : san.replaceAll("[+#!?]", "").replace("0-0-0", "O-O-O").replace("0-0", "O-O");
+        if (san == null || san.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder(san.length());
+        for (int i = 0; i < san.length(); i++) {
+            char c = san.charAt(i);
+            if (c != '+' && c != '#' && c != '!' && c != '?') sb.append(c);
+        }
+        String out = sb.toString();
+        if ("0-0-0".equals(out)) return "O-O-O";
+        if ("0-0".equals(out)) return "O-O";
+        return out;
     }
 
     private static int square(String name) {
@@ -230,7 +256,8 @@ public final class San {
         char type = Character.toLowerCase(piece);
         // Lichess writes castling as the king's two-square move (e1g1).
         boolean castle = type == 'k' && Math.abs(to % 8 - from % 8) == 2;
-        if (!legalMoves(whiteToMove).contains(from * 64 + to)) return null;
+        List<Integer> legal = legalMoves(whiteToMove);
+        if (!legal.contains(from * 64 + to)) return null;
 
         StringBuilder san = new StringBuilder();
         boolean capture = board[to] != ' ' || (type == 'p' && to == enPassant);
@@ -243,7 +270,7 @@ public final class San {
         } else {
             san.append(Character.toUpperCase(type));
             boolean sameFile = false, sameRank = false, other = false;
-            for (int move : legalMoves(whiteToMove)) {
+            for (int move : legal) {
                 int f = move / 64;
                 if (move % 64 != to || f == from || board[f] != piece) continue;
                 other = true;
@@ -259,7 +286,7 @@ public final class San {
             san.append(name(to));
         }
         apply(from, to, promotion);
-        if (inCheck(whiteToMove)) san.append(legalMoves(whiteToMove).isEmpty() ? '#' : '+');
+        if (inCheck(whiteToMove)) san.append(!hasLegalMove(whiteToMove) ? '#' : '+');
         return san.toString();
     }
 

@@ -38,6 +38,13 @@ public final class BoardViews {
     private static final Map<View, Boolean> V2_FLIPPED = new WeakHashMap<>();
     /** The no-argument getters call() looks up, per class: a board redraw asks for them every frame. */
     private static final Map<Class<?>, Map<String, Method>> METHODS = new ConcurrentHashMap<>();
+    private static final Method MISSING;
+
+    static {
+        Method sentinel = null;
+        try { sentinel = Object.class.getMethod("toString"); } catch (Throwable ignored) {}
+        MISSING = sentinel;
+    }
 
     private BoardViews() {}
 
@@ -80,8 +87,15 @@ public final class BoardViews {
             }
             Method method = methods.get(name);
             if (method == null) {
-                method = type.getMethod(name);
+                try {
+                    method = type.getMethod(name);
+                } catch (NoSuchMethodException missing) {
+                    methods.put(name, MISSING);
+                    return null;
+                }
                 methods.put(name, method);
+            } else if (method == MISSING) {
+                return null;
             }
             return method.invoke(target);
         } catch (Throwable throwable) {
@@ -108,6 +122,18 @@ public final class BoardViews {
         if (!(size instanceof Float)) size = call(board, "getSquareSize");
         if (size instanceof Float && (Float) size > 0) return (Float) size;
         return fallback == null ? 0 : fallback.getWidth() / 8f;
+    }
+
+    /** Square 0..63 (a1 = 0) under board coordinates (x, y), or Board.NONE when out of bounds. */
+    public static int squareAt(View board, float x, float y) {
+        float size = squareSize(board, board);
+        if (size <= 0 || x < 0 || y < 0) return Board.NONE;
+        int column = (int) (x / size), row = (int) (y / size);
+        if (column > 7 || row > 7) return Board.NONE;
+        boolean flipped = flip(board);
+        int file = flipped ? 7 - column : column;
+        int rank = flipped ? row : 7 - row;
+        return file + 8 * rank;
     }
 
     /** Index for a layer that must sit above the resting pieces but under the moving ones. */

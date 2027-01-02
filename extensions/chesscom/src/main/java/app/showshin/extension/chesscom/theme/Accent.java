@@ -44,6 +44,9 @@ public final class Accent {
     public static final long PATH_GREEN = ((long) GREENS[8]) << 32;
 
     private static final String COLOR = "accent_color";
+    private static volatile Integer cachedColor;
+    private static volatile int cachedLadderFor;
+    private static volatile int[] cachedLadder;
 
     private Accent() {}
 
@@ -52,13 +55,21 @@ public final class Accent {
     }
 
     public static int color() {
+        Integer cached = cachedColor;
+        if (cached != null) return cached;
         SharedPreferences preferences = Features.preferences();
-        return preferences == null ? CHESS_GREEN : preferences.getInt(COLOR, CHESS_GREEN);
+        if (preferences == null) return CHESS_GREEN;
+        int value = preferences.getInt(COLOR, CHESS_GREEN);
+        cachedColor = value;
+        return value;
     }
 
     public static void setColor(int color) {
+        int c = color | 0xFF000000;
+        cachedColor = c;
+        cachedLadder = null;
         SharedPreferences preferences = Features.preferences();
-        if (preferences != null) preferences.edit().putInt(COLOR, color | 0xFF000000).apply();
+        if (preferences != null) preferences.edit().putInt(COLOR, c).apply();
     }
 
     /** The accent, or chess.com's green when it is off (for our own screens). */
@@ -105,14 +116,25 @@ public final class Accent {
         return Color.rgb(r, g, b);
     }
 
+    static int[] currentLadder() {
+        if (!enabled()) return null;
+        int c = color();
+        int[] l = cachedLadder;
+        if (l != null && cachedLadderFor == c) return l;
+        l = ladder(c);
+        cachedLadderFor = c;
+        cachedLadder = l;
+        return l;
+    }
+
     /** An older screen's colour: its green becomes the accent shade; alpha is kept. */
-    static int legacy(int color) {
-        if (!enabled()) return color;
+    static int legacy(int color, int[] ladder) {
+        if (ladder == null) return color;
         int opaque = color | 0xFF000000;
         int shade = -1;
         if (opaque == LEGACY_GREEN) shade = 5;
         for (int i = 0; i < GREENS.length && shade < 0; i++) if (opaque == GREENS[i]) shade = i;
         if (shade < 0) return color;
-        return (color & 0xFF000000) | (shade(shade) & 0x00FFFFFF);
+        return (color & 0xFF000000) | (ladder[shade] & 0x00FFFFFF);
     }
 }

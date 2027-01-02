@@ -16,16 +16,45 @@ import app.showshin.extension.chesscom.Features;
  * between (the app picks two of them by its own feature flags).
  */
 public final class HomeTabs {
-    /** Middle tab choices, by the app's own tab names, with the app's default ones first. */
-    public static final String[] TABS = {"Puzzles", "Learn", "Watch", "Bots", "Train"};
-    public static final String[] TAB_TITLES = {"Puzzles", "Learn", "Watch", "Bots", "Train"};
+    /** Middle tab choices, by the app's own tab names, with Showshin's default ones first. */
+    public static final String[] TABS = {"Puzzles", "Train", "Learn", "Watch", "Bots"};
+    public static final String[] TAB_TITLES = {"Puzzles", "Train", "Learn", "Watch", "Bots"};
     public static final int MAX_MIDDLE_TABS = 4;
 
     private static final String ORDER = "tabs_order";
     private static final String SHOWN = "tabs_shown";
-    private static final String[] DEFAULT_SHOWN = {"Puzzles", "Learn", "Watch"};
+    private static final String MIGRATED_V2 = "tabs_default_v2";
+    private static final String[] DEFAULT_SHOWN = {"Puzzles", "Train", "Learn"};
 
     private HomeTabs() {}
+
+    /**
+     * One-time upgrade for installs that still carry the pre-Train default ("Puzzles,Learn,Watch"
+     * or "Puzzles,Learn,Train" from the old TABS order) onto the new default Home·Puzzles·Train·Learn·More.
+     * Leaves any other custom user layout untouched.
+     */
+    private static void migrateDefaultOnce() {
+        SharedPreferences preferences = Features.preferences();
+        if (preferences == null || preferences.getBoolean(MIGRATED_V2, false)) return;
+        String savedShown = preferences.getString(SHOWN, null);
+        SharedPreferences.Editor ed = preferences.edit().putBoolean(MIGRATED_V2, true);
+        if (savedShown == null
+            || "Puzzles,Learn,Watch".equals(savedShown)
+            || "Puzzles,Learn,Train".equals(savedShown)) {
+            ed.remove(ORDER).remove(SHOWN);
+        }
+        ed.apply();
+    }
+
+    public static void resetToDefault() {
+        SharedPreferences preferences = Features.preferences();
+        if (preferences == null) return;
+        preferences.edit()
+            .putBoolean(MIGRATED_V2, true)
+            .remove(ORDER)
+            .remove(SHOWN)
+            .apply();
+    }
 
     private static boolean enabled() {
         return Features.customTabsPatched() && Features.isEnabled(Features.CUSTOM_TABS);
@@ -35,8 +64,7 @@ public final class HomeTabs {
     @SuppressWarnings({"rawtypes", "unchecked"})
     public static List tabs(List tabs) {
         if (tabs == null || tabs.isEmpty() || !enabled()) return tabs;
-        SharedPreferences preferences = Features.preferences();
-        if (preferences == null || !preferences.contains(SHOWN)) return tabs;
+        if (Features.preferences() == null) return tabs;
         try {
             Object[] all = tabs.get(0).getClass().getEnumConstants();
             if (all == null) return tabs;
@@ -63,8 +91,7 @@ public final class HomeTabs {
     @SuppressWarnings({"rawtypes", "unchecked"})
     public static List finalTabs(List tabs) {
         if (tabs == null || tabs.isEmpty() || !enabled()) return tabs;
-        SharedPreferences preferences = Features.preferences();
-        if (preferences == null || !preferences.contains(SHOWN)) return tabs;
+        if (Features.preferences() == null) return tabs;
         try {
             Map<String, Object> middle = new LinkedHashMap<>();
             Object play = null;
@@ -105,8 +132,7 @@ public final class HomeTabs {
     @SuppressWarnings({"rawtypes", "unchecked"})
     public static List middleTabs(List tabs) {
         if (tabs == null || tabs.isEmpty() || !enabled()) return tabs;
-        SharedPreferences preferences = Features.preferences();
-        if (preferences == null || !preferences.contains(SHOWN)) return tabs;
+        if (Features.preferences() == null) return tabs;
         try {
             Object[] all = tabs.get(0).getClass().getEnumConstants();
             if (all == null) return tabs;
@@ -130,6 +156,7 @@ public final class HomeTabs {
      * [shownTabs], so a tab moved before it is turned on keeps its place.
      */
     public static List<String> order() {
+        migrateDefaultOnce();
         SharedPreferences preferences = Features.preferences();
         String saved = preferences == null ? null : preferences.getString(ORDER, null);
         List<String> order = new ArrayList<>();
@@ -146,6 +173,7 @@ public final class HomeTabs {
 
     /** Middle tabs in display order: the saved order, filtered to the tabs that are on. */
     public static List<String> shownTabs() {
+        migrateDefaultOnce();
         SharedPreferences preferences = Features.preferences();
         String saved = preferences == null ? null : preferences.getString(SHOWN, null);
         List<String> shown = new ArrayList<>();
@@ -174,6 +202,7 @@ public final class HomeTabs {
         SharedPreferences preferences = Features.preferences();
         if (preferences == null) return;
         preferences.edit()
+            .putBoolean(MIGRATED_V2, true)
             .putString(ORDER, TextUtils.join(",", order))
             .putString(SHOWN, TextUtils.join(",", shown))
             .apply();

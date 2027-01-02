@@ -164,6 +164,17 @@ public final class AccountVault {
                     break;
                 }
             }
+            if (existingIndex >= 0) {
+                Account prev = accounts.get(existingIndex);
+                if (!prev.expired
+                    && prev.username.equals(username)
+                    && prev.email.equals(email)
+                    && prev.avatarUrl.equals(avatar)
+                    && prev.session.toString().equals(sessionJson.toString())
+                    && prev.credentials.toString().equals(credsJson.toString())) {
+                    return prev;
+                }
+            }
             Account updated = new Account(id, username, email, avatar, savedAt, now, false, sessionJson, credsJson);
             if (existingIndex >= 0) accounts.set(existingIndex, updated);
             else accounts.add(updated);
@@ -677,16 +688,25 @@ public final class AccountVault {
         return cipher.doFinal(blob, 1 + ivLen, blob.length - 1 - ivLen);
     }
 
+    private static List<Account> cachedAccounts;
+
     private static List<Account> readLocked(Context context) {
+        if (cachedAccounts != null) return new ArrayList<>(cachedAccounts);
         File file = vaultFile(context);
-        if (!file.isFile()) return new ArrayList<>();
+        if (!file.isFile()) {
+            cachedAccounts = new ArrayList<>();
+            return new ArrayList<>();
+        }
         try {
             byte[] encrypted = readFileBytes(file);
             byte[] plain = decrypt(encrypted);
             JSONObject root = new JSONObject(new String(plain, StandardCharsets.UTF_8));
             JSONArray arr = root.optJSONArray("accounts");
             List<Account> out = new ArrayList<>();
-            if (arr == null) return out;
+            if (arr == null) {
+                cachedAccounts = out;
+                return new ArrayList<>();
+            }
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.optJSONObject(i);
                 if (o == null) continue;
@@ -706,16 +726,19 @@ public final class AccountVault {
                     o.optJSONObject("credentials")
                 ));
             }
-            return out;
+            cachedAccounts = out;
+            return new ArrayList<>(out);
         } catch (Throwable t) {
             Utils.logError("Account vault unreadable; resetting", t);
             //noinspection ResultOfMethodCallIgnored
             file.delete();
+            cachedAccounts = new ArrayList<>();
             return new ArrayList<>();
         }
     }
 
     private static void writeLocked(Context context, List<Account> accounts) {
+        cachedAccounts = new ArrayList<>(accounts);
         File file = vaultFile(context);
         File tmp = new File(file.getParentFile(), VAULT_FILE + ".tmp");
         try {

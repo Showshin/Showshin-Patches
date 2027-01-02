@@ -20,6 +20,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.zip.GZIPInputStream;
 
 import app.showshin.extension.chesscom.Utils;
@@ -28,7 +29,7 @@ import app.showshin.extension.chesscom.Utils;
  * Lichess's puzzles on the phone: a pack from Lichess's open puzzle database (CC0), downloaded
  * once. Each puzzle is new, handed to chess.com's puzzle screen, or solved.
  */
-final class PuzzleStore extends SQLiteOpenHelper {
+public final class PuzzleStore extends SQLiteOpenHelper {
     private static final String PACK_URL =
         "https://github.com/ImNoammm/Noams-Morphe-Patches/releases/download/lichess-puzzles/lichess_offline_puzzles_";
     /** The packs: file suffix, how they are named, and roughly how much they download. */
@@ -266,20 +267,82 @@ final class PuzzleStore extends SQLiteOpenHelper {
         }
     }
 
-    /** New puzzles nearest the rating, now marked as given. */
+    private static final Random RNG = new Random();
+
+    /**
+     * Fast O(1) random sample of {@code limit} puzzles for Showshin Train without ORDER BY RANDOM()
+     * full-table sorting. Reuses the singleton WAL connection.
+     */
+    public static List<String[]> sampleRandom(Context context, int limit) {
+        List<String[]> out = new ArrayList<>();
+        if (context == null || limit <= 0) return out;
+        java.io.File dbFile = context.getDatabasePath("morphe_lichess_puzzles.db");
+        if (dbFile == null || !dbFile.isFile()) return out;
+        try {
+            SQLiteDatabase db = get(context).getReadableDatabase();
+            long maxNum = 0;
+            try (Cursor mc = db.rawQuery("SELECT MAX(number) FROM puzzles", null)) {
+                if (mc.moveToFirst()) maxNum = mc.getLong(0);
+            }
+            if (maxNum <= 0) return out;
+            long start = maxNum > limit ? (Math.abs(RNG.nextLong()) % Math.max(1L, maxNum - limit)) + 1L : 1L;
+            try (Cursor c = db.rawQuery(
+                "SELECT id, fen, moves FROM puzzles WHERE number >= ? LIMIT ?",
+                new String[]{String.valueOf(start), String.valueOf(limit)})) {
+                while (c.moveToNext()) {
+                    out.add(new String[]{c.getString(0), c.getString(1), c.getString(2)});
+                }
+            }
+            if (out.size() < limit && start > 1L) {
+                try (Cursor c = db.rawQuery(
+                    "SELECT id, fen, moves FROM puzzles WHERE number < ? LIMIT ?",
+                    new String[]{String.valueOf(start), String.valueOf(limit - out.size())})) {
+                    while (c.moveToNext()) {
+                        out.add(new String[]{c.getString(0), c.getString(1), c.getString(2)});
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            Utils.log("PuzzleStore.sampleRandom skipped (" + t.getMessage() + ")");
+        }
+        return out;
+    }
+
+    /** New puzzles nearest the rating, now marked as given (indexed offset + batched transaction). */
     List<Puzzle> take(int rating, int count) {
         List<Puzzle> puzzles = new ArrayList<>();
         SQLiteDatabase db = getWritableDatabase();
         for (int window = 100; window <= 3200 && puzzles.size() < count; window *= 2) {
+            int need = count - puzzles.size();
+            String lo = String.valueOf(rating - window);
+            String hi = String.valueOf(rating + window);
+            int total = 0;
+            try (Cursor cc = db.rawQuery("SELECT COUNT(*) FROM puzzles WHERE state = " + NEW
+                    + " AND rating BETWEEN ? AND ?", new String[]{lo, hi})) {
+                if (cc.moveToFirst()) total = cc.getInt(0);
+            }
+            if (total <= 0) continue;
+            int offset = total > need ? RNG.nextInt(total - need + 1) : 0;
             try (Cursor cursor = db.rawQuery("SELECT number, fen, moves, rating FROM puzzles WHERE state = " + NEW
-                    + " AND rating BETWEEN ? AND ? ORDER BY RANDOM() LIMIT ?", new String[]{
-                    String.valueOf(rating - window), String.valueOf(rating + window),
-                    String.valueOf(count - puzzles.size())})) {
+                    + " AND rating BETWEEN ? AND ? LIMIT ? OFFSET ?",
+                    new String[]{lo, hi, String.valueOf(need), String.valueOf(offset)})) {
                 while (cursor.moveToNext()) {
-                    Puzzle puzzle = new Puzzle(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getInt(3));
-                    puzzles.add(puzzle);
-                    db.execSQL("UPDATE puzzles SET state = " + GIVEN + " WHERE number = " + puzzle.number);
+                    puzzles.add(new Puzzle(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getInt(3)));
                 }
+            }
+        }
+        if (!puzzles.isEmpty()) {
+            db.beginTransaction();
+            try {
+                SQLiteStatement stmt = db.compileStatement("UPDATE puzzles SET state = " + GIVEN + " WHERE number = ?");
+                for (Puzzle puzzle : puzzles) {
+                    stmt.bindLong(1, puzzle.number);
+                    stmt.executeUpdateDelete();
+                }
+                stmt.close();
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
             }
         }
         return puzzles;

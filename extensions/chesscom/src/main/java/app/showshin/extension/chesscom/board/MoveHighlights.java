@@ -5,7 +5,6 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
-import android.graphics.RectF;
 import android.graphics.Shader;
 import android.view.View;
 
@@ -49,13 +48,21 @@ public final class MoveHighlights {
     private static final Paint FILL = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint STROKE = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint GLOW = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private static final RectF RECT = new RectF();
 
     static {
         FILL.setStyle(Paint.Style.FILL);
         STROKE.setStyle(Paint.Style.STROKE);
         GLOW.setStyle(Paint.Style.FILL);
     }
+
+    // Cached preference primitives so onDraw never hits SharedPreferences.
+    private static volatile boolean prefsLoaded;
+    private static volatile boolean cachedEnabled;
+    private static volatile int cachedLastColor = DEFAULT_LAST_COLOR;
+    private static volatile int cachedSelectedColor = DEFAULT_SELECTED_COLOR;
+    private static volatile int cachedCheckColor = DEFAULT_CHECK_COLOR;
+    private static volatile int cachedOpacity = DEFAULT_OPACITY;
+    private static volatile int cachedSelectedStyle = DEFAULT_STYLE;
 
     // Cached radial gradient for static selected-square Glow (centred at 0,0; translated per square).
     private static RadialGradient cachedGlow;
@@ -98,66 +105,95 @@ public final class MoveHighlights {
     private static String v2HintClass() { return ""; }
     private static String v2CustomClass() { return ""; }
 
-    public static boolean enabled() {
+    private static void ensurePrefs() {
+        if (prefsLoaded) return;
         SharedPreferences prefs = Features.preferences();
-        return Features.boardColorsPatched() && prefs != null && prefs.getBoolean(ENABLED, false);
+        if (prefs == null) return;
+        cachedEnabled = prefs.getBoolean(ENABLED, false);
+        cachedLastColor = prefs.getInt(LAST_COLOR, DEFAULT_LAST_COLOR) | 0xFF000000;
+        cachedSelectedColor = prefs.getInt(SELECTED_COLOR, DEFAULT_SELECTED_COLOR) | 0xFF000000;
+        cachedCheckColor = prefs.getInt(CHECK_COLOR, DEFAULT_CHECK_COLOR) | 0xFF000000;
+        cachedOpacity = clamp(prefs.getInt(OPACITY, DEFAULT_OPACITY), MIN_OPACITY, MAX_OPACITY);
+        cachedSelectedStyle = clamp(prefs.getInt(SELECTED_STYLE, DEFAULT_STYLE), STYLE_FILL, STYLE_GLOW);
+        prefsLoaded = true;
+    }
+
+    public static boolean enabled() {
+        if (!Features.boardColorsPatched()) return false;
+        ensurePrefs();
+        return cachedEnabled;
     }
 
     public static void setEnabled(boolean on) {
+        ensurePrefs();
+        cachedEnabled = on;
         SharedPreferences prefs = Features.preferences();
         if (prefs != null) prefs.edit().putBoolean(ENABLED, on).apply();
     }
 
     public static int lastMoveColor() {
-        SharedPreferences prefs = Features.preferences();
-        return prefs == null ? DEFAULT_LAST_COLOR : (prefs.getInt(LAST_COLOR, DEFAULT_LAST_COLOR) | 0xFF000000);
+        ensurePrefs();
+        return cachedLastColor;
     }
 
     public static void setLastMoveColor(int color) {
+        ensurePrefs();
+        int c = color | 0xFF000000;
+        cachedLastColor = c;
         SharedPreferences prefs = Features.preferences();
-        if (prefs != null) prefs.edit().putInt(LAST_COLOR, color | 0xFF000000).apply();
+        if (prefs != null) prefs.edit().putInt(LAST_COLOR, c).apply();
     }
 
     public static int selectedColor() {
-        SharedPreferences prefs = Features.preferences();
-        return prefs == null ? DEFAULT_SELECTED_COLOR : (prefs.getInt(SELECTED_COLOR, DEFAULT_SELECTED_COLOR) | 0xFF000000);
+        ensurePrefs();
+        return cachedSelectedColor;
     }
 
     public static void setSelectedColor(int color) {
+        ensurePrefs();
+        int c = color | 0xFF000000;
+        cachedSelectedColor = c;
         SharedPreferences prefs = Features.preferences();
-        if (prefs != null) prefs.edit().putInt(SELECTED_COLOR, color | 0xFF000000).apply();
+        if (prefs != null) prefs.edit().putInt(SELECTED_COLOR, c).apply();
     }
 
     public static int checkColor() {
-        SharedPreferences prefs = Features.preferences();
-        return prefs == null ? DEFAULT_CHECK_COLOR : (prefs.getInt(CHECK_COLOR, DEFAULT_CHECK_COLOR) | 0xFF000000);
+        ensurePrefs();
+        return cachedCheckColor;
     }
 
     public static void setCheckColor(int color) {
+        ensurePrefs();
+        int c = color | 0xFF000000;
+        cachedCheckColor = c;
         SharedPreferences prefs = Features.preferences();
-        if (prefs != null) prefs.edit().putInt(CHECK_COLOR, color | 0xFF000000).apply();
+        if (prefs != null) prefs.edit().putInt(CHECK_COLOR, c).apply();
     }
 
     public static int opacity() {
-        SharedPreferences prefs = Features.preferences();
-        int value = prefs == null ? DEFAULT_OPACITY : prefs.getInt(OPACITY, DEFAULT_OPACITY);
-        return clamp(value, MIN_OPACITY, MAX_OPACITY);
+        ensurePrefs();
+        return cachedOpacity;
     }
 
     public static void setOpacity(int opacity) {
+        ensurePrefs();
+        int v = clamp(opacity, MIN_OPACITY, MAX_OPACITY);
+        cachedOpacity = v;
         SharedPreferences prefs = Features.preferences();
-        if (prefs != null) prefs.edit().putInt(OPACITY, clamp(opacity, MIN_OPACITY, MAX_OPACITY)).apply();
+        if (prefs != null) prefs.edit().putInt(OPACITY, v).apply();
     }
 
     public static int selectedStyle() {
-        SharedPreferences prefs = Features.preferences();
-        int value = prefs == null ? DEFAULT_STYLE : prefs.getInt(SELECTED_STYLE, DEFAULT_STYLE);
-        return clamp(value, STYLE_FILL, STYLE_GLOW);
+        ensurePrefs();
+        return cachedSelectedStyle;
     }
 
     public static void setSelectedStyle(int style) {
+        ensurePrefs();
+        int v = clamp(style, STYLE_FILL, STYLE_GLOW);
+        cachedSelectedStyle = v;
         SharedPreferences prefs = Features.preferences();
-        if (prefs != null) prefs.edit().putInt(SELECTED_STYLE, clamp(style, STYLE_FILL, STYLE_GLOW)).apply();
+        if (prefs != null) prefs.edit().putInt(SELECTED_STYLE, v).apply();
     }
 
     public static boolean isDefault() {
@@ -169,6 +205,12 @@ public final class MoveHighlights {
     }
 
     public static void reset() {
+        ensurePrefs();
+        cachedLastColor = DEFAULT_LAST_COLOR;
+        cachedSelectedColor = DEFAULT_SELECTED_COLOR;
+        cachedCheckColor = DEFAULT_CHECK_COLOR;
+        cachedOpacity = DEFAULT_OPACITY;
+        cachedSelectedStyle = DEFAULT_STYLE;
         SharedPreferences prefs = Features.preferences();
         if (prefs != null) {
             prefs.edit()

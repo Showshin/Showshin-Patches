@@ -610,6 +610,11 @@ public final class ChessBirdActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 24) {
+            try {
+                ServiceWorkerController.getInstance().setServiceWorkerClient(null);
+            } catch (Throwable ignored) {}
+        }
         if (web != null) {
             web.stopLoading();
             web.destroy();

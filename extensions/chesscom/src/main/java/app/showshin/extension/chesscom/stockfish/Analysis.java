@@ -82,16 +82,27 @@ public final class Analysis {
     private static volatile boolean searching;
     private static volatile long failedUntil;
     private static boolean startErrorToasted;
-    private static Method fenGetter;
     private static Method botVmGetter;
     private static boolean botVmLookedUp;
+    private static Field botFlowField;
+    private static Method botFlowGetValue;
+    private static Field botColorField;
+    private static volatile boolean arrowPrefsLoaded;
+    private static final int[] CACHED_ARROW_COLORS = {
+        DEFAULT_ARROW_COLORS[0], DEFAULT_ARROW_COLORS[1], DEFAULT_ARROW_COLORS[2]
+    };
+    private static final int[] CACHED_ARROW_OPACITIES = {
+        DEFAULT_ARROW_OPACITIES[0], DEFAULT_ARROW_OPACITIES[1], DEFAULT_ARROW_OPACITIES[2]
+    };
+    private static final int[] CACHED_ARROW_ARGBS = new int[3];
+
+    static {
+        for (int i = 0; i < 3; i++) {
+            CACHED_ARROW_ARGBS[i] = computeArrowArgb(DEFAULT_ARROW_COLORS[i], DEFAULT_ARROW_OPACITIES[i]);
+        }
+    }
 
     private Analysis() {}
-
-    /** The position's FEN getter (an obfuscated interface method); set by the patch. */
-    private static String fenMethod() {
-        return "";
-    }
 
     public static boolean enabled() {
         return Features.stockfishPatched() && Features.isEnabled(Features.STOCKFISH);
@@ -105,19 +116,9 @@ public final class Analysis {
         WORKER.execute(ENGINE::quit);
     }
 
-    /** The 4.10.23 board state keeps the position in its first field. */
-    public static void onBoardState(Object state) {
-        if (state == null) return;
-        try {
-            onPosition(state.getClass().getField("a").get(state));
-        } catch (Throwable throwable) {
-            Utils.logError("board state position", throwable);
-        }
-    }
-
-    /** The board's view state got a new position. */
-    public static void onPosition(Object position) {
-        if (position == null || !enabled()) return;
+    /** Called by BoardPosition whenever a board shows a new FEN. */
+    public static void onFen(String fen) {
+        if (fen == null || !enabled()) return;
         // The first position is set while the screen is still being created.
         Activity activity = Utils.topActivity();
         if (activity == null) return;
@@ -125,8 +126,6 @@ public final class Analysis {
         boolean withBar = SCREENS.contains(name);
         boolean botArrows = BOT_GAME_SCREEN.equals(name) && bots();
         if (!withBar && !ARROW_SCREENS.contains(name) && !botArrows) return;
-        String fen = fen(position);
-        if (fen == null) return;
         View decor = activity.getWindow().getDecorView();
         if (name.equals(REVIEW_SCREEN)) {
             // A review already carries its moves, their best replies and its own eval bar, so a live
@@ -243,15 +242,28 @@ public final class Analysis {
             if (botVmGetter == null) return null;
             Object vm = botVmGetter.invoke(activity);
             if (vm == null) return null;
+            if (botFlowField != null && botFlowGetValue != null && botColorField != null) {
+                Object flow = botFlowField.get(vm);
+                Object state = flow == null ? null : botFlowGetValue.invoke(flow);
+                Object color = state != null && botColorField.getDeclaringClass().isInstance(state)
+                    ? botColorField.get(state) : null;
+                if (color != null) {
+                    String name = String.valueOf(color);
+                    if ("WHITE".equals(name)) return Boolean.TRUE;
+                    if ("BLACK".equals(name)) return Boolean.FALSE;
+                }
+            }
             for (Class<?> c = vm.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
                 for (Field f : c.getDeclaredFields()) {
                     if (!f.getType().getName().contains("StateFlow")) continue;
                     f.setAccessible(true);
                     Object flow = f.get(vm);
                     if (flow == null) continue;
+                    Method getVal;
                     Object state;
                     try {
-                        state = flow.getClass().getMethod("getValue").invoke(flow);
+                        getVal = flow.getClass().getMethod("getValue");
+                        state = getVal.invoke(flow);
                     } catch (Throwable ignored) {
                         continue;
                     }
@@ -264,45 +276,17 @@ public final class Analysis {
                         Object color = sf.get(state);
                         if (color == null) continue;
                         String name = String.valueOf(color);
-                        if ("WHITE".equals(name)) return Boolean.TRUE;
-                        if ("BLACK".equals(name)) return Boolean.FALSE;
+                        if ("WHITE".equals(name) || "BLACK".equals(name)) {
+                            botFlowField = f;
+                            botFlowGetValue = getVal;
+                            botColorField = sf;
+                            return "WHITE".equals(name) ? Boolean.TRUE : Boolean.FALSE;
+                        }
                     }
                 }
             }
         } catch (Throwable ignored) {
             // Fall back to board orientation.
-        }
-        return null;
-    }
-
-    /** The position as a FEN with all six fields, or null. */
-    private static String fen(Object position) {
-        try {
-            if (fenGetter == null) fenGetter = findFenGetter(position.getClass());
-            if (fenGetter == null) return null;
-            Object value = fenGetter.invoke(position);
-            if (!(value instanceof String)) return null;
-            String[] fields = ((String) value).trim().split(" +");
-            if (fields.length != 6 || fields[0].split("/", -1).length != 8) return null;
-            StringBuilder fen = new StringBuilder(fields[0]);
-            for (int i = 1; i < fields.length; i++) fen.append(' ').append(fields[i]);
-            return fen.toString();
-        } catch (Throwable throwable) {
-            return null;
-        }
-    }
-
-    private static Method findFenGetter(Class<?> type) {
-        String name = fenMethod();
-        for (Class<?> c = type; c != null; c = c.getSuperclass()) {
-            for (Class<?> implemented : c.getInterfaces()) {
-                try {
-                    Method method = implemented.getMethod(name);
-                    if (method.getReturnType() == String.class) return method;
-                } catch (NoSuchMethodException ignored) {
-                    // Not this interface.
-                }
-            }
         }
         return null;
     }
@@ -369,35 +353,58 @@ public final class Analysis {
         wanted = null;
     }
 
+    private static void ensureArrowPrefs() {
+        if (arrowPrefsLoaded) return;
+        SharedPreferences preferences = Features.preferences();
+        if (preferences == null) return;
+        for (int i = 0; i < 3; i++) {
+            int col = preferences.getInt(ARROW_COLOR_PREFIX + i, DEFAULT_ARROW_COLORS[i]) | 0xFF000000;
+            int op = Math.max(MIN_ARROW_OPACITY, Math.min(MAX_ARROW_OPACITY,
+                preferences.getInt(ARROW_OPACITY_PREFIX + i, DEFAULT_ARROW_OPACITIES[i])));
+            CACHED_ARROW_COLORS[i] = col;
+            CACHED_ARROW_OPACITIES[i] = op;
+            CACHED_ARROW_ARGBS[i] = computeArrowArgb(col, op);
+        }
+        arrowPrefsLoaded = true;
+    }
+
+    private static int computeArrowArgb(int color, int opacity) {
+        int rgb = color & 0x00FFFFFF;
+        int alpha = Math.round(255f * opacity / 100f);
+        return (alpha << 24) | rgb;
+    }
+
     public static int arrowColor(int index) {
         int i = Math.max(0, Math.min(2, index));
-        SharedPreferences preferences = Features.preferences();
-        return preferences == null
-            ? DEFAULT_ARROW_COLORS[i]
-            : (preferences.getInt(ARROW_COLOR_PREFIX + i, DEFAULT_ARROW_COLORS[i]) | 0xFF000000);
+        ensureArrowPrefs();
+        return CACHED_ARROW_COLORS[i];
     }
 
     public static void setArrowColor(int index, int color) {
         int i = Math.max(0, Math.min(2, index));
+        ensureArrowPrefs();
+        int c = color | 0xFF000000;
+        CACHED_ARROW_COLORS[i] = c;
+        CACHED_ARROW_ARGBS[i] = computeArrowArgb(c, CACHED_ARROW_OPACITIES[i]);
         SharedPreferences preferences = Features.preferences();
         if (preferences != null) {
-            preferences.edit().putInt(ARROW_COLOR_PREFIX + i, color | 0xFF000000).apply();
+            preferences.edit().putInt(ARROW_COLOR_PREFIX + i, c).apply();
         }
         Arrows.invalidateAll();
     }
 
     public static int arrowOpacity(int index) {
         int i = Math.max(0, Math.min(2, index));
-        SharedPreferences preferences = Features.preferences();
-        int value = preferences == null
-            ? DEFAULT_ARROW_OPACITIES[i]
-            : preferences.getInt(ARROW_OPACITY_PREFIX + i, DEFAULT_ARROW_OPACITIES[i]);
-        return Math.max(MIN_ARROW_OPACITY, Math.min(MAX_ARROW_OPACITY, value));
+        ensureArrowPrefs();
+        return CACHED_ARROW_OPACITIES[i];
     }
 
     public static void setArrowOpacity(int index, int opacity) {
         int i = Math.max(0, Math.min(2, index));
+        ensureArrowPrefs();
         int clamped = Math.max(MIN_ARROW_OPACITY, Math.min(MAX_ARROW_OPACITY, opacity));
+        CACHED_ARROW_OPACITIES[i] = clamped;
+        CACHED_ARROW_ARGBS[i] = computeArrowArgb(CACHED_ARROW_COLORS[i], clamped);
         SharedPreferences preferences = Features.preferences();
         if (preferences != null) {
             preferences.edit().putInt(ARROW_OPACITY_PREFIX + i, clamped).apply();
@@ -407,13 +414,19 @@ public final class Analysis {
 
     /** ARGB colour for Stockfish engine line {@code index} (0 = best move). */
     public static int arrowArgb(int index) {
-        int rgb = arrowColor(index) & 0x00FFFFFF;
-        int alpha = Math.round(255f * arrowOpacity(index) / 100f);
-        return (alpha << 24) | rgb;
+        int i = Math.max(0, Math.min(2, index));
+        ensureArrowPrefs();
+        return CACHED_ARROW_ARGBS[i];
     }
 
     /** Resets all Stockfish arrow colors and opacities back to the Chess.com green defaults. */
     public static void resetArrows() {
+        ensureArrowPrefs();
+        for (int i = 0; i < 3; i++) {
+            CACHED_ARROW_COLORS[i] = DEFAULT_ARROW_COLORS[i];
+            CACHED_ARROW_OPACITIES[i] = DEFAULT_ARROW_OPACITIES[i];
+            CACHED_ARROW_ARGBS[i] = computeArrowArgb(DEFAULT_ARROW_COLORS[i], DEFAULT_ARROW_OPACITIES[i]);
+        }
         SharedPreferences preferences = Features.preferences();
         if (preferences != null) {
             SharedPreferences.Editor editor = preferences.edit();

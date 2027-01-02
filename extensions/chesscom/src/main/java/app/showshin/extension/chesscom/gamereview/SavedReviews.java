@@ -23,6 +23,8 @@ import app.showshin.extension.chesscom.Utils;
  */
 final class SavedReviews {
     private static final String DIR = "morphe_reviews";
+    private static final Object METAS_LOCK = new Object();
+    private static java.util.List<Meta> cachedMetas;
 
     private SavedReviews() {}
 
@@ -96,6 +98,10 @@ final class SavedReviews {
             putIfPresent(json, "date", data.date);
             putIfPresent(json, "result", data.result);
             putIfPresent(json, "link", data.link);
+            json.put("whiteAccuracy", (double) data.whiteAccuracy);
+            json.put("blackAccuracy", (double) data.blackAccuracy);
+            json.put("whitePhases", phasesJson(data.whitePhases));
+            json.put("blackPhases", phasesJson(data.blackPhases));
             JSONArray brilliants = new JSONArray();
             if (data.marks != null && data.sans != null) {
                 for (int i = 0; i < data.marks.length && i < data.sans.length; i++) {
@@ -112,6 +118,7 @@ final class SavedReviews {
                 out.write(json.toString().getBytes(StandardCharsets.UTF_8));
             }
             if (!temporary.renameTo(file)) throw new java.io.IOException("could not rename " + temporary);
+            synchronized (METAS_LOCK) { cachedMetas = null; }
         } catch (Exception e) {
             Utils.logError("The review's summary could not be saved", e);
             temporary.delete();
@@ -136,6 +143,8 @@ final class SavedReviews {
         }
 
         String white, black, date, result, link;
+        float whiteAccuracy = -1f, blackAccuracy = -1f;
+        Float[] whitePhases = new Float[3], blackPhases = new Float[3];
         final java.util.List<Move> brilliants = new java.util.ArrayList<>();
 
         /** "Morphy - Duke, 1858", or null when the game came without a header. */
@@ -148,12 +157,18 @@ final class SavedReviews {
         }
     }
 
-    /** Every saved review's summary, newest first. */
+    /** Every saved review's summary, newest first (cached in memory until reviews change). */
     static java.util.List<Meta> metas(Context context) {
+        synchronized (METAS_LOCK) {
+            if (cachedMetas != null) return new java.util.ArrayList<>(cachedMetas);
+        }
         java.util.List<Meta> metas = new java.util.ArrayList<>();
         File directory = directory(context);
         File[] files = directory.listFiles((dir, name) -> name.endsWith(".meta.json"));
-        if (files == null) return metas;
+        if (files == null) {
+            synchronized (METAS_LOCK) { cachedMetas = metas; }
+            return metas;
+        }
         java.util.Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
         for (File file : files) {
             try (InputStream in = new FileInputStream(file)) {
@@ -168,6 +183,10 @@ final class SavedReviews {
                 meta.date = json.has("date") ? json.getString("date") : null;
                 meta.result = json.has("result") ? json.getString("result") : null;
                 meta.link = json.has("link") ? json.getString("link") : null;
+                if (json.has("whiteAccuracy")) meta.whiteAccuracy = (float) json.optDouble("whiteAccuracy", -1);
+                if (json.has("blackAccuracy")) meta.blackAccuracy = (float) json.optDouble("blackAccuracy", -1);
+                if (json.has("whitePhases")) meta.whitePhases = phases(json.optJSONArray("whitePhases"));
+                if (json.has("blackPhases")) meta.blackPhases = phases(json.optJSONArray("blackPhases"));
                 org.json.JSONArray brilliants = json.getJSONArray("brilliants");
                 for (int i = 0; i < brilliants.length(); i++) {
                     Object item = brilliants.get(i);
@@ -185,16 +204,55 @@ final class SavedReviews {
                 Utils.logError("A saved review's summary could not be read", e);
             }
         }
-        return metas;
+        synchronized (METAS_LOCK) { cachedMetas = metas; }
+        return new java.util.ArrayList<>(metas);
     }
 
     static int count(Context context) {
-        File[] files = directory(context).listFiles((dir, name) ->
-            name.endsWith(".json") && !name.endsWith(".meta.json"));
+        File[] files = reviewFiles(context);
         return files == null ? 0 : files.length;
     }
 
+    /** Saved review JSON files (excluding sidecars), newest first. */
+    static File[] reviewFiles(Context context) {
+        File[] files = directory(context).listFiles((dir, name) ->
+            name.endsWith(".json") && !name.endsWith(".meta.json"));
+        if (files != null) java.util.Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        return files;
+    }
+
+    static ReviewData loadFile(File file) {
+        if (file == null || !file.isFile()) return null;
+        try (InputStream in = new FileInputStream(file)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[16384];
+            int n;
+            while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+            JSONObject json = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
+            return ReviewData.fromJson(json.getJSONObject("review"));
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static JSONArray phasesJson(Float[] phases) {
+        JSONArray array = new JSONArray();
+        if (phases == null) return array;
+        for (Float value : phases) array.put(value == null ? JSONObject.NULL : (double) value);
+        return array;
+    }
+
+    private static Float[] phases(JSONArray array) {
+        Float[] out = new Float[3];
+        if (array == null) return out;
+        for (int i = 0; i < 3 && i < array.length(); i++) {
+            out[i] = array.isNull(i) ? null : (float) array.optDouble(i);
+        }
+        return out;
+    }
+
     static void clear(Context context) {
+        synchronized (METAS_LOCK) { cachedMetas = null; }
         File[] files = directory(context).listFiles();
         if (files != null) for (File file : files) file.delete();
     }

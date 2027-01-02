@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -18,6 +19,7 @@ import app.showshin.extension.chesscom.Features;
 import app.showshin.extension.chesscom.Utils;
 import app.showshin.extension.chesscom.board.Board;
 import app.showshin.extension.chesscom.board.BoardViews;
+import app.showshin.extension.chesscom.board.MoveSpeech;
 import app.showshin.extension.chesscom.stockfish.Analysis;
 
 /**
@@ -41,6 +43,7 @@ public final class Arrows {
         float engineScore = Float.NaN;
         int engineMate;
         boolean engineOver;
+        String engineScoreText = "";
 
         boolean isEmpty() {
             return arrows.isEmpty() && squares.isEmpty();
@@ -70,6 +73,7 @@ public final class Arrows {
         }
     }
 
+    private static final Object MARKS_LOCK = new Object();
     private static final Map<View, Marks> MARKS = new WeakHashMap<>();
     private static final List<WeakReference<ArrowsButton>> BUTTONS = new ArrayList<>();
 
@@ -99,14 +103,21 @@ public final class Arrows {
     }
 
     public static void invalidateAll() {
-        for (Marks marks : MARKS.values()) {
+        List<Marks> snapshot;
+        synchronized (MARKS_LOCK) {
+            snapshot = new ArrayList<>(MARKS.values());
+        }
+        for (Marks marks : snapshot) {
             if (marks != null) marks.invalidate();
         }
     }
 
     public static void invalidateBoard(View board) {
         if (board == null) return;
-        Marks marks = MARKS.get(board);
+        Marks marks;
+        synchronized (MARKS_LOCK) {
+            marks = MARKS.get(board);
+        }
         if (marks != null) marks.invalidate();
     }
 
@@ -149,8 +160,11 @@ public final class Arrows {
         if (pieceView == null || !layersWanted()) return;
         try {
             Object host = BoardViews.host(pieceView);
-            if (!(host instanceof View) || MARKS.containsKey(host)) return;
+            if (!(host instanceof View)) return;
             View board = (View) host;
+            synchronized (MARKS_LOCK) {
+                if (MARKS.containsKey(board)) return;
+            }
             Marks marks = new Marks();
             MarksLayer squares = new MarksLayer(pieceView, board, marks, false);
             MarksLayer arrows = new MarksLayer(pieceView, board, marks, true);
@@ -163,7 +177,9 @@ public final class Arrows {
             BoardViews.fill(pieceView, arrows);
             marks.layers.add(new WeakReference<>(squares));
             marks.layers.add(new WeakReference<>(arrows));
-            MARKS.put(board, marks);
+            synchronized (MARKS_LOCK) {
+                MARKS.put(board, marks);
+            }
         } catch (Throwable throwable) {
             Utils.logError("Arrow layers failed", throwable);
         }
@@ -171,9 +187,15 @@ public final class Arrows {
 
     /** ChessBoardView.onTouchEvent: true when the touch drew instead of reaching the board. */
     public static boolean onTouch(View board, MotionEvent event) {
-        Marks marks = MARKS.get(board);
-        if (marks == null || !marks.drawing) return false;
-        int square = squareAt(board, event.getX(), event.getY());
+        Marks marks;
+        synchronized (MARKS_LOCK) {
+            marks = MARKS.get(board);
+        }
+        if (marks == null || !marks.drawing) {
+            MoveSpeech.onBoardTouch(board, event);
+            return false;
+        }
+        int square = BoardViews.squareAt(board, event.getX(), event.getY());
         ViewParent parent = board.getParent();
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
@@ -182,7 +204,8 @@ public final class Arrows {
                 marks.current = square;
                 break;
             case MotionEvent.ACTION_MOVE:
-                if (square != Board.NONE) marks.current = square;
+                if (square == Board.NONE || square == marks.current) return true;
+                marks.current = square;
                 break;
             case MotionEvent.ACTION_UP:
                 if (marks.start != Board.NONE && square != Board.NONE) {
@@ -197,21 +220,10 @@ public final class Arrows {
                 refreshButtons();
                 break;
             default:
-                break;
+                return true;
         }
         marks.invalidate();
         return true;
-    }
-
-    private static int squareAt(View board, float x, float y) {
-        float size = BoardViews.squareSize(board, board);
-        if (size <= 0 || x < 0 || y < 0) return Board.NONE;
-        int column = (int) (x / size), row = (int) (y / size);
-        if (column > 7 || row > 7) return Board.NONE;
-        boolean flip = BoardViews.flip(board);
-        int file = flip ? 7 - column : column;
-        int rank = flip ? row : 7 - row;
-        return file + 8 * rank;
     }
 
     /** Stockfish's result for the position on the board of {@code screen}. */
@@ -222,7 +234,16 @@ public final class Arrows {
         marks.engineScore = score;
         marks.engineMate = mate;
         marks.engineOver = over;
+        marks.engineScoreText = formatScore(score, mate, over);
         marks.invalidate();
+    }
+
+    private static String formatScore(float score, int mate, boolean over) {
+        if (mate != 0) return mate > 0 ? "M" + mate : "-M" + -mate;
+        if (Float.isNaN(score)) return "";
+        if (over) return Math.abs(score) >= 90 ? "#" : "0.0";
+        if (Math.abs(score) < 0.05f) return "0.0";
+        return String.format(Locale.ROOT, "%+.1f", score);
     }
 
     public static void clearEngine(View screen) {
@@ -230,6 +251,9 @@ public final class Arrows {
         if (marks == null || (marks.engineMoves.length == 0 && Float.isNaN(marks.engineScore))) return;
         marks.engineMoves = new int[0][];
         marks.engineScore = Float.NaN;
+        marks.engineMate = 0;
+        marks.engineOver = false;
+        marks.engineScoreText = "";
         marks.invalidate();
     }
 
@@ -238,15 +262,20 @@ public final class Arrows {
         if (screen == null) return null;
         View root = screen.getRootView();
         View fallback = null;
-        for (View board : MARKS.keySet()) {
-            if (board == null || board.getRootView() != root) continue;
-            if (board.isShown()) return BoardViews.flip(board);
-            fallback = board;
+        synchronized (MARKS_LOCK) {
+            for (View board : MARKS.keySet()) {
+                if (board == null || board.getRootView() != root) continue;
+                if (board.isShown()) return BoardViews.flip(board);
+                fallback = board;
+            }
         }
         return fallback == null ? null : BoardViews.flip(fallback);
     }
 
     static void register(ArrowsButton button) {
+        for (Iterator<WeakReference<ArrowsButton>> it = BUTTONS.iterator(); it.hasNext(); ) {
+            if (it.next().get() == null) it.remove();
+        }
         BUTTONS.add(new WeakReference<>(button));
     }
 
@@ -254,11 +283,13 @@ public final class Arrows {
     private static Marks marksNear(View view) {
         View root = view.getRootView();
         Marks fallback = null;
-        for (Map.Entry<View, Marks> entry : MARKS.entrySet()) {
-            View board = entry.getKey();
-            if (board == null || board.getRootView() != root) continue;
-            if (board.isShown()) return entry.getValue();
-            fallback = entry.getValue();
+        synchronized (MARKS_LOCK) {
+            for (Map.Entry<View, Marks> entry : MARKS.entrySet()) {
+                View board = entry.getKey();
+                if (board == null || board.getRootView() != root) continue;
+                if (board.isShown()) return entry.getValue();
+                fallback = entry.getValue();
+            }
         }
         return fallback;
     }

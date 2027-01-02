@@ -4,6 +4,9 @@ import android.content.Context;
 
 import org.json.JSONObject;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 import app.showshin.extension.chesscom.Utils;
 
 /**
@@ -18,6 +21,12 @@ final class DiscordGateway {
         (1 << 12) | (1 << 18) | (1 << 19) | (1 << 22) | (1 << 23) | (1 << 27) | (1 << 28) | (1 << 29);
     /** Codes that mean "this token will never work", not "try again". */
     private static final int[] FINAL_CODES = {4004, 4010, 4011, 4012, 4013, 4014};
+
+    private static final ExecutorService IO_EXEC = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "MorpheDiscordIO");
+        t.setDaemon(true);
+        return t;
+    });
 
     private final Context context;
     private volatile boolean running;
@@ -66,18 +75,21 @@ final class DiscordGateway {
         ready = false;
         state = "Not connected";
         DiscordWebSocket current = socket;
-        if (current != null) current.close();
+        if (current != null) IO_EXEC.execute(current::close);
     }
 
     void sendPresence(JSONObject desired) {
         presence = desired;
         DiscordWebSocket current = socket;
         if (!ready || current == null) return;
-        try {
-            current.sendText(presenceFrame(desired));
-        } catch (Throwable failure) {
-            Utils.log("Discord presence was not sent: " + failure);
-        }
+        IO_EXEC.execute(() -> {
+            if (!ready || socket != current) return;
+            try {
+                current.sendText(presenceFrame(desired));
+            } catch (Throwable failure) {
+                Utils.log("Discord presence was not sent: " + failure);
+            }
+        });
     }
 
     private void loop() {
@@ -201,7 +213,7 @@ final class DiscordGateway {
     private static String frame(int op, JSONObject data) throws Exception {
         JSONObject payload = new JSONObject();
         payload.put("op", op);
-        payload.put("d", data);
+        payload.put("d", data == null ? JSONObject.NULL : data);
         return payload.toString();
     }
 

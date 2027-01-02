@@ -5,7 +5,6 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
-import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
@@ -21,7 +20,6 @@ import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
-import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
@@ -36,11 +34,7 @@ private const val CHESS_BOARD_VIEW = "Lcom/chess/chessboard/view/ChessBoardView;
 private const val PIECE_VIEW = "Lcom/chess/chessboard/view/viewlayers/PieceView;"
 private const val ANIMATED_PIECE = "Lcom/chess/chessboard/view/viewlayers/AnimatedPiece;"
 private const val PIECE_ANIMATION = "Lcom/chess/chessboard/view/viewlayers/PieceView\$b;"
-private const val SQUARE = "Lcom/chess/chessboard/t;"
-private const val BOARD = "Lcom/chess/chessboard/a;"
-private const val PAINTER_DRAW = "(Landroid/graphics/Canvas;ZFFLcom/chess/chessboard/a;Lcom/chess/chessboard/v2/a0;)V"
 private const val FUNCTION0 = "Lkotlin/jvm/functions/Function0;"
-private const val PROVIDER = "Ljavax/inject/Provider;"
 private const val ANIMATIONS_TYPE = "Lcom/chess/entities/PieceAnimationsType;"
 private const val BOARD_SETTINGS_PACKAGE = "Lcom/chess/chessboard/settings/"
 private const val DRAG_CANCEL_LAMBDA = "Lcom/chess/chessboard/view/viewlayers/AnimatedPiece\$animateDragCancel\$1;"
@@ -65,19 +59,9 @@ private fun Instruction.methodReference() = (this as? ReferenceInstruction)?.ref
 
 private fun Instruction.fieldReference() = (this as? ReferenceInstruction)?.reference as? FieldReference
 
-private fun ClassDef.method(description: String, predicate: (Method) -> Boolean): Method =
-    methods.filter(predicate).singleOrNull()
-        ?: throw PatchException("Expected one $description in $type, found ${methods.count(predicate)}")
-
 /** Register number of p0 (parameters sit at the top of the frame). */
 private fun MutableMethod.thisRegister() =
     implementation!!.registerCount - parameterTypes.sumOf { if (it == "J" || it == "D") 2L else 1L }.toInt() - 1
-
-/** First field of [type] this method reads from its own object. */
-private fun MutableMethod.firstFieldRead(type: String): FieldReference =
-    instructions.firstNotNullOfOrNull { instruction ->
-        instruction.fieldReference()?.takeIf { instruction.opcode == Opcode.IGET_OBJECT && it.type == type }
-    } ?: throw PatchException("No $type field read in $definingClass->$name")
 
 /** Replaces the method's first parameter with Arcade.animations(it). */
 private fun MutableMethod.wrapAnimationsParameter(type: String) = addInstructions(

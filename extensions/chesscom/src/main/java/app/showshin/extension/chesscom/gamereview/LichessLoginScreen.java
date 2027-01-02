@@ -21,6 +21,7 @@ import androidx.annotation.RequiresApi;
 final class LichessLoginScreen extends ContextWrapper {
     private final int background;
     private FrameLayout root;
+    private WebView web;
     private Runnable close;
     private boolean reported;
 
@@ -49,14 +50,24 @@ final class LichessLoginScreen extends ContextWrapper {
 
     /** The host is gone: a login that never finished is a no. */
     void destroy() {
+        if (web != null) {
+            web.stopLoading();
+            web.destroy();
+            web = null;
+        }
         report(false);
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private void load() {
         if (root == null) return;
+        if (web != null) {
+            web.stopLoading();
+            web.destroy();
+            web = null;
+        }
         root.removeAllViews();
-        WebView web = new WebView(this);
+        web = new WebView(this);
         web.setBackgroundColor(background);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);

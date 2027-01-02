@@ -7,12 +7,10 @@ import android.view.animation.AnimationUtils;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.WeakHashMap;
 
 import app.showshin.extension.chesscom.board.Board;
@@ -33,7 +31,7 @@ final class Decor {
     }
 
     private static final class Highlight {
-        String key;
+        boolean initialized;
         int[] squares = new int[0];
         boolean white = true;
         boolean[] squareWhite = new boolean[0];
@@ -53,8 +51,7 @@ final class Decor {
             HIGHLIGHTS.put(painter, state);
         }
         int[] current = Boolean.TRUE.equals(show) && squares instanceof Iterable ? squares((Iterable<?>) squares) : new int[0];
-        String key = Arrays.toString(current);
-        if (!key.equals(state.key)) {
+        if (!state.initialized || !Arrays.equals(current, state.squares)) {
             char[] position = Board.position(board);
             boolean keepMover = state.squares.length > 0 && current.length > state.squares.length
                 && containsAll(current, state.squares);
@@ -64,7 +61,7 @@ final class Decor {
             state.squares = current;
             state.white = mover;
             state.squareWhite = squareColors(position, current, mover);
-            state.key = key;
+            state.initialized = true;
             state.changed = now;
         }
         float fade = Arcade.easeOutQuad((now - state.changed) / (float) Arcade.HIGHLIGHT_FADE_MS);
@@ -167,14 +164,14 @@ final class Decor {
             HINTS.put(painter, state);
         }
 
-        Set<Integer> current = new HashSet<>();
+        long currentMask = 0L;
         if (Boolean.TRUE.equals(show) && hints instanceof Iterable) {
             for (Object item : (Iterable<?>) hints) {
                 int hint = Board.hint(item);
                 if (hint == Board.NONE) continue;
                 boolean capture = hint < 0;
                 int square = capture ? -1 - hint : hint;
-                current.add(square);
+                currentMask |= (1L << square);
                 Hint existing = state.get(square);
                 if (existing == null || existing.state == HIDE || existing.capture != capture) {
                     state.put(square, new Hint(square, capture, SHOW, now));
@@ -186,7 +183,7 @@ final class Decor {
         boolean animating = false;
         for (Iterator<Hint> iterator = state.values().iterator(); iterator.hasNext(); ) {
             Hint hint = iterator.next();
-            if (hint.state != HIDE && !current.contains(hint.square)) {
+            if (hint.state != HIDE && (currentMask & (1L << hint.square)) == 0L) {
                 hint.state = HIDE;
                 hint.start = now;
             } else if (hint.state != HIDE && hint.square == hover && hint.state != OVER) {

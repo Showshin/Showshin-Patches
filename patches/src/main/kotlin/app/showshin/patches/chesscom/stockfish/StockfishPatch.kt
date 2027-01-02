@@ -1,6 +1,5 @@
 package app.showshin.patches.chesscom.stockfish
 
-import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.Option
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.booleanOption
@@ -9,10 +8,10 @@ import app.morphe.patcher.patch.filePathOption
 import app.morphe.patcher.patch.listApkEntries
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.resourceFile
+import app.showshin.patches.chesscom.board.boardPositionCorePatch
 import app.showshin.patches.chesscom.misc.settings.settingsPatch
 import app.showshin.patches.chesscom.shared.Constants
 import app.showshin.patches.chesscom.shared.markFeaturePatched
-import app.showshin.patches.chesscom.shared.returnString
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -41,13 +40,6 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
-
-private const val ANALYSIS = "${Constants.EXTENSION_PACKAGE}/stockfish/Analysis;"
-private const val BOARD_STATE = "Lcom/chess/chessboard/vm/movesinput/CBViewModelStateImpl;"
-/** 4.10.23's board state: position in field a. */
-private const val BOARD_STATE_41023 = "Lcom/chess/chessboard/vm/movesinput/y;"
-private const val OLD_BOARD = "Lcom/chess/chessboard/view/ChessBoardView;"
-private const val V2_BOARD = "Lcom/chess/chessboard/v2/ChessBoardView;"
 
 /**
  * One of Stockfish's own Android builds, downloaded while patching so the patches don't carry it.
@@ -1040,40 +1032,9 @@ val stockfishPatch = bytecodePatch(
             "engine can't switch the app to another ABI.",
     )
 
-    dependsOn(settingsPatch, stockfishResourcePatch)
+    dependsOn(settingsPatch, stockfishResourcePatch, boardPositionCorePatch)
 
     execute {
         markFeaturePatched("stockfishPatched")
-
-        val state = mutableClassDefByOrNull(BOARD_STATE)
-        val positionType = (state
-            ?: mutableClassDefBy(V2_BOARD)).methods.single {
-            it.name == "getPosition" && it.parameterTypes.isEmpty()
-        }.returnType
-
-        // The position's FEN: the one no-argument String method of its (obfuscated) interface.
-        val position = classDefByOrNull { it.type == positionType }
-            ?: throw PatchException("The position type $positionType was not found")
-        val fen = position.methods.filter {
-            it.parameterTypes.isEmpty() && it.returnType == "Ljava/lang/String;" && it.name != "toString"
-        }.singleOrNull() ?: throw PatchException("The position's FEN getter was not found")
-        mutableClassDefBy(ANALYSIS).methods.first { it.name == "fenMethod" }.returnString(fen.name)
-
-        // Every new position reaches the analysis: through the older board's view state, and the
-        // newer v2 board's own setter (archived games).
-        if (state != null) {
-            state.methods.single {
-                it.name != "<init>" && it.returnType == "V" && it.parameterTypes.map { type -> type.toString() } == listOf(positionType)
-            }.addInstructions(0, "invoke-static/range { p1 .. p1 }, $ANALYSIS->onPosition(Ljava/lang/Object;)V")
-        } else {
-            // 4.10.23: the board's state is a plain data class, so hook the board that shows it.
-            mutableClassDefBy(OLD_BOARD).methods.single {
-                it.name == "setPosition" && it.returnType == "V" &&
-                    it.parameterTypes.map { type -> type.toString() } == listOf(BOARD_STATE_41023)
-            }.addInstructions(0, "invoke-static/range { p1 .. p1 }, $ANALYSIS->onBoardState(Ljava/lang/Object;)V")
-        }
-        mutableClassDefBy(V2_BOARD).methods.single {
-            it.name == "setPosition" && it.parameterTypes.map { type -> type.toString() } == listOf(positionType)
-        }.addInstructions(0, "invoke-static/range { p1 .. p1 }, $ANALYSIS->onPosition(Ljava/lang/Object;)V")
     }
 }

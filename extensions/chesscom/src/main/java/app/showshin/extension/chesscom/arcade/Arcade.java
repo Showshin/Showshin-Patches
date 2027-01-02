@@ -60,11 +60,23 @@ public final class Arcade {
         }
     };
 
-    private static final Map<ViewGroup, ArcadeLayer[]> LAYERS = new WeakHashMap<>();
+    private static final class LayerPair {
+        final WeakReference<ArcadeLayer> below;
+        final WeakReference<ArcadeLayer> above;
+
+        LayerPair(ArcadeLayer below, ArcadeLayer above) {
+            this.below = new WeakReference<>(below);
+            this.above = new WeakReference<>(above);
+        }
+    }
+
+    private static final Map<ViewGroup, LayerPair> LAYERS = new WeakHashMap<>();
     private static final List<WeakReference<View>> HOSTS = new ArrayList<>();
     private static Object castlingRook;
     private static volatile Object dragCancelAnimation;
     private static int hoverSquare = Board.NONE;
+    private static float cachedDurationScale = 1f;
+    private static long durationScaleCheckedAt;
 
     private Arcade() {}
 
@@ -187,7 +199,9 @@ public final class Arcade {
 
     /** Called once a board's piece view has its layers: adds the Arcade layers. */
     public static void attach(ViewGroup pieceView) {
-        if (pieceView == null || !enabled() || LAYERS.containsKey(pieceView)) return;
+        if (pieceView == null || !enabled()) return;
+        LayerPair existing = LAYERS.get(pieceView);
+        if (existing != null && existing.below.get() != null && existing.above.get() != null) return;
         try {
             ArcadeLayer below = new ArcadeLayer(pieceView, false);
             ArcadeLayer above = new ArcadeLayer(pieceView, true);
@@ -196,7 +210,7 @@ public final class Arcade {
             pieceView.addView(above, Math.min(3, pieceView.getChildCount()));
             BoardViews.fill(pieceView, below);
             BoardViews.fill(pieceView, above);
-            LAYERS.put(pieceView, new ArcadeLayer[]{below, above});
+            LAYERS.put(pieceView, new LayerPair(below, above));
             Object host = host(pieceView);
             if (host instanceof View) registerHost((View) host);
             Sprites.prepare();
@@ -207,7 +221,11 @@ public final class Arcade {
 
     private static ArcadeLayer[] layers(View piece) {
         ViewParent parent = piece == null ? null : piece.getParent();
-        return parent instanceof ViewGroup ? LAYERS.get(parent) : null;
+        if (!(parent instanceof ViewGroup)) return null;
+        LayerPair pair = LAYERS.get(parent);
+        if (pair == null) return null;
+        ArcadeLayer b = pair.below.get(), a = pair.above.get();
+        return (b != null && a != null) ? new ArcadeLayer[]{b, a} : null;
     }
 
     /** Before a move is animated: the second piece of a castling move is the rook. */
@@ -278,10 +296,11 @@ public final class Arcade {
 
     /** The square under a dragged piece. Arcade outlines it itself, so the app's mark is hidden. */
     public static Object onHover(ViewGroup pieceView, Object square) {
-        ArcadeLayer[] layers = LAYERS.get(pieceView);
-        if (layers == null || !enabled()) return square;
+        LayerPair pair = LAYERS.get(pieceView);
+        ArcadeLayer below = pair == null ? null : pair.below.get();
+        if (below == null || !enabled()) return square;
         hoverSquare = Board.square(square);
-        layers[0].setHover(hoverSquare);
+        below.setHover(hoverSquare);
         return null;
     }
 
@@ -292,9 +311,9 @@ public final class Arcade {
     /** Colour of the piece a piece view shows, or null. */
     static Boolean pieceWhite(View piece) {
         try {
-            char letter = Board.piece(piece.getClass().getMethod("getPiece").invoke(piece));
+            char letter = Board.piece(BoardViews.call(piece, "getPiece"));
             if (letter != 0) return Character.isUpperCase(letter);
-            Object square = piece.getClass().getMethod("getAnimatedSquare").invoke(piece);
+            Object square = BoardViews.call(piece, "getAnimatedSquare");
             ArcadeLayer[] layers = layers(piece);
             char[] position = layers == null ? null : Board.position(board(layers[0].pieceView));
             int index = Board.square(square);
@@ -405,12 +424,18 @@ public final class Arcade {
     }
 
     private static float durationScale() {
+        long now = AnimationUtils.currentAnimationTimeMillis();
+        if (now - durationScaleCheckedAt < 5_000L && durationScaleCheckedAt != 0L) {
+            return cachedDurationScale;
+        }
+        durationScaleCheckedAt = now;
         try {
-            return Settings.Global.getFloat(Utils.context().getContentResolver(),
+            cachedDurationScale = Settings.Global.getFloat(Utils.context().getContentResolver(),
                 Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
         } catch (Throwable throwable) {
-            return 1f;
+            cachedDurationScale = 1f;
         }
+        return cachedDurationScale;
     }
 
     static float easeOutQuad(float t) {

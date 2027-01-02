@@ -196,7 +196,6 @@ val shortTimeControlsPatch = bytecodePatch(
                 }
                 if (toFloatMin < 0 || toFloatMax < 0) throw PatchException("The time slider bounds were not found")
                 val minInt = getInstruction<TwoRegisterInstruction>(toFloatMin).registerB
-                val maxInt = getInstruction<TwoRegisterInstruction>(toFloatMax).registerB
                 val minConst = indexOfLast(toFloatMin) {
                     it.opcode in CONSTANTS && (it as OneRegisterInstruction).registerA == minInt
                 }

@@ -8,6 +8,7 @@ import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.view.View;
 
+import java.lang.ref.WeakReference;
 import java.util.Collections;
 
 import app.showshin.extension.chesscom.Features;
@@ -58,10 +59,18 @@ public final class MoveDots {
         HALO.setStyle(Paint.Style.FILL);
     }
 
-    private static Object hintsPainter;
-    private static Canvas hintsCanvas;
+    private static WeakReference<Object> hintsPainter;
+    private static WeakReference<Canvas> hintsCanvas;
     private static boolean hintsFlip;
     private static float hintsSize;
+
+    // Cached preference primitives so onDraw never hits SharedPreferences.
+    private static volatile boolean prefsLoaded;
+    private static volatile boolean cachedEnabled;
+    private static volatile int cachedColor = DEFAULT_COLOR;
+    private static volatile int cachedOpacity = DEFAULT_OPACITY;
+    private static volatile int cachedSize = DEFAULT_SIZE;
+    private static volatile int cachedGlowPct = DEFAULT_GLOW;
 
     // Cached radial gradient for dot glow (centred at 0,0; translated per square).
     private static RadialGradient cachedGlow;
@@ -70,57 +79,81 @@ public final class MoveDots {
 
     private MoveDots() {}
 
-    public static boolean enabled() {
+    private static void ensurePrefs() {
+        if (prefsLoaded) return;
         SharedPreferences prefs = Features.preferences();
-        return Features.boardColorsPatched() && prefs != null && prefs.getBoolean(ENABLED, false);
+        if (prefs == null) return;
+        cachedEnabled = prefs.getBoolean(ENABLED, false);
+        cachedColor = prefs.getInt(COLOR, DEFAULT_COLOR) | 0xFF000000;
+        cachedOpacity = clamp(prefs.getInt(OPACITY, DEFAULT_OPACITY), MIN_OPACITY, MAX_OPACITY);
+        cachedSize = clamp(prefs.getInt(SIZE, DEFAULT_SIZE), MIN_SIZE, MAX_SIZE);
+        cachedGlowPct = clamp(prefs.getInt(GLOW, DEFAULT_GLOW), MIN_GLOW, MAX_GLOW);
+        prefsLoaded = true;
+    }
+
+    public static boolean enabled() {
+        if (!Features.boardColorsPatched()) return false;
+        ensurePrefs();
+        return cachedEnabled;
     }
 
     public static void setEnabled(boolean on) {
+        ensurePrefs();
+        cachedEnabled = on;
         SharedPreferences prefs = Features.preferences();
         if (prefs != null) prefs.edit().putBoolean(ENABLED, on).apply();
     }
 
     public static int color() {
-        SharedPreferences prefs = Features.preferences();
-        return prefs == null ? DEFAULT_COLOR : (prefs.getInt(COLOR, DEFAULT_COLOR) | 0xFF000000);
+        ensurePrefs();
+        return cachedColor;
     }
 
     public static void setColor(int color) {
+        ensurePrefs();
+        int c = color | 0xFF000000;
+        cachedColor = c;
         SharedPreferences prefs = Features.preferences();
-        if (prefs != null) prefs.edit().putInt(COLOR, color | 0xFF000000).apply();
+        if (prefs != null) prefs.edit().putInt(COLOR, c).apply();
     }
 
     public static int opacity() {
-        SharedPreferences prefs = Features.preferences();
-        int value = prefs == null ? DEFAULT_OPACITY : prefs.getInt(OPACITY, DEFAULT_OPACITY);
-        return clamp(value, MIN_OPACITY, MAX_OPACITY);
+        ensurePrefs();
+        return cachedOpacity;
     }
 
     public static void setOpacity(int opacity) {
+        ensurePrefs();
+        int v = clamp(opacity, MIN_OPACITY, MAX_OPACITY);
+        cachedOpacity = v;
         SharedPreferences prefs = Features.preferences();
-        if (prefs != null) prefs.edit().putInt(OPACITY, clamp(opacity, MIN_OPACITY, MAX_OPACITY)).apply();
+        if (prefs != null) prefs.edit().putInt(OPACITY, v).apply();
     }
 
     public static int size() {
-        SharedPreferences prefs = Features.preferences();
-        int value = prefs == null ? DEFAULT_SIZE : prefs.getInt(SIZE, DEFAULT_SIZE);
-        return clamp(value, MIN_SIZE, MAX_SIZE);
+        ensurePrefs();
+        return cachedSize;
     }
 
     public static void setSize(int size) {
+        ensurePrefs();
+        int v = clamp(size, MIN_SIZE, MAX_SIZE);
+        cachedSize = v;
         SharedPreferences prefs = Features.preferences();
-        if (prefs != null) prefs.edit().putInt(SIZE, clamp(size, MIN_SIZE, MAX_SIZE)).apply();
+        if (prefs != null) prefs.edit().putInt(SIZE, v).apply();
     }
 
     public static int glow() {
-        SharedPreferences prefs = Features.preferences();
-        int value = prefs == null ? DEFAULT_GLOW : prefs.getInt(GLOW, DEFAULT_GLOW);
-        return clamp(value, MIN_GLOW, MAX_GLOW);
+        ensurePrefs();
+        return cachedGlowPct;
     }
 
     public static void setGlow(int glow) {
+        ensurePrefs();
+        int v = clamp(glow, MIN_GLOW, MAX_GLOW);
+        cachedGlowPct = v;
         SharedPreferences prefs = Features.preferences();
-        if (prefs != null) prefs.edit().putInt(GLOW, clamp(glow, MIN_GLOW, MAX_GLOW)).apply();
+        if (prefs != null) prefs.edit().putInt(GLOW, v).apply();
     }
 
     private static int clamp(int value, int min, int max) {
@@ -142,18 +175,20 @@ public final class MoveDots {
     /** v1 R8-inlined painter frame capture (4.10.23+). */
     public static void hintsFrame(Object painter, Canvas canvas, boolean flip, float unused, float size) {
         if (!hasCustomHints()) return;
-        hintsPainter = painter;
-        hintsCanvas = canvas;
+        hintsPainter = painter == null ? null : new WeakReference<>(painter);
+        hintsCanvas = canvas == null ? null : new WeakReference<>(canvas);
         hintsFlip = flip;
         hintsSize = size;
     }
 
     /** v1 R8-inlined painter iterable hook: return empty list once custom hints are drawn. */
     public static Object hints(Object hints) {
-        Canvas canvas = hintsCanvas;
-        Object painter = hintsPainter;
+        WeakReference<Canvas> cRef = hintsCanvas;
+        WeakReference<Object> pRef = hintsPainter;
         hintsCanvas = null;
         hintsPainter = null;
+        Canvas canvas = cRef == null ? null : cRef.get();
+        Object painter = pRef == null ? null : pRef.get();
         if (canvas == null || !hasCustomHints()) return hints;
         try {
             if (Arcade.enabled()) {
@@ -261,11 +296,6 @@ public final class MoveDots {
         cachedGlowInner = inner;
         cachedGlowOuter = outer;
         return cachedGlow;
-    }
-
-    /** Formats a colour as #RRGGBB. */
-    public static String hex(int color) {
-        return String.format("#%06X", color & 0xFFFFFF);
     }
 
     public static int parseColor(String hex) {

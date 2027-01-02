@@ -13,17 +13,22 @@ import app.showshin.extension.chesscom.UiKit;
 public final class Welcome {
     private static final String HOME_SCREEN = "com.chess.home.HomeActivity";
     private static final String SHOWN_PREFIX = "welcome_shown_";
+    private static boolean checked;
 
     private Welcome() {}
 
     public static void onScreenShown(Activity activity) {
-        if (activity == null || !activity.getClass().getName().equals(HOME_SCREEN)) return;
+        if (checked || activity == null || !activity.getClass().getName().equals(HOME_SCREEN)) return;
         SharedPreferences preferences = Features.preferences();
         if (preferences == null) return;
         String key = SHOWN_PREFIX + UiKit.patchVersion(activity);
-        if (preferences.getBoolean(key, false)) return;
+        if (preferences.getBoolean(key, false)) {
+            checked = true;
+            return;
+        }
         // Marked only once it really shows, so a screen that could not open yet comes back later.
         if (MorpheSettingsActivity.show(activity, Features.PAGE_WELCOME)) {
+            checked = true;
             preferences.edit().putBoolean(key, true).apply();
         }
     }

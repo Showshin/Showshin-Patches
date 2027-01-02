@@ -8,8 +8,6 @@ import android.graphics.Typeface;
 import android.view.View;
 import android.view.ViewGroup;
 
-import java.util.Locale;
-
 import app.showshin.extension.chesscom.board.Board;
 import app.showshin.extension.chesscom.board.BoardViews;
 import app.showshin.extension.chesscom.board.Coordinates;
@@ -43,6 +41,7 @@ final class MarksLayer extends View {
     private final Paint pill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
+    private final float[] arrowBuf = new float[18];
     /** The board's square size, kept until this layer is laid out again. */
     private float squareSize;
 
@@ -137,7 +136,8 @@ final class MarksLayer extends View {
         if (flip) canvas.drawRect(0, 0, width, white, bar);
         else canvas.drawRect(0, height - white, width, height, bar);
 
-        String text = scoreText();
+        String text = marks.engineScoreText;
+        if (text == null || text.isEmpty()) return;
         label.setTextSize(size * 0.26f);
         float pad = size * 0.08f, left = width + size * 0.06f, top = size * 0.06f;
         rect.set(left, top, left + label.measureText(text) + 2 * pad, top + label.getTextSize() + 1.4f * pad);
@@ -154,15 +154,6 @@ final class MarksLayer extends View {
         return (float) (chances + 1) / 2;
     }
 
-    private String scoreText() {
-        int mate = marks.engineMate;
-        if (mate != 0) return mate > 0 ? "M" + mate : "-M" + -mate;
-        float score = marks.engineScore;
-        if (marks.engineOver) return Math.abs(score) >= 90 ? "#" : "0.0";
-        if (Math.abs(score) < 0.05f) return "0.0";
-        return String.format(Locale.ROOT, "%+.1f", score);
-    }
-
     private void drawArrow(Canvas canvas, int from, int to, float size, boolean flip) {
         float fromX = Board.left(from, flip, size) + size / 2, fromY = Board.top(from, flip, size) + size / 2;
         float toX = Board.left(to, flip, size) + size / 2, toY = Board.top(to, flip, size) + size / 2;
@@ -170,7 +161,8 @@ final class MarksLayer extends View {
         int files = Math.abs(to % 8 - from % 8), ranks = Math.abs(to / 8 - from / 8);
         float n = HALF_WIDTH * size, r = HEAD_LENGTH * size, a = HEAD_HALF_WIDTH * size, tail = TAIL_PADDING * size;
 
-        float[] points;
+        float[] points = arrowBuf;
+        int count;
         // Local frame: y runs along the arrow (the long leg for a knight), x across it.
         float alongX, alongY, acrossX, acrossY;
         if (files * ranks == 2) {
@@ -180,10 +172,16 @@ final class MarksLayer extends View {
             acrossX = verticalFirst ? Math.signum(dx) : 0;
             acrossY = verticalFirst ? 0 : Math.signum(dy);
             float leg = 2 * size, tip = size, neck = tip - r;
-            points = new float[]{
-                -n, tail, -n, leg + n, neck, leg + n, neck, leg + a, tip, leg,
-                neck, leg - a, neck, leg - n, n, leg - n, n, tail,
-            };
+            points[0] = -n; points[1] = tail;
+            points[2] = -n; points[3] = leg + n;
+            points[4] = neck; points[5] = leg + n;
+            points[6] = neck; points[7] = leg + a;
+            points[8] = tip; points[9] = leg;
+            points[10] = neck; points[11] = leg - a;
+            points[12] = neck; points[13] = leg - n;
+            points[14] = n; points[15] = leg - n;
+            points[16] = n; points[17] = tail;
+            count = 18;
         } else {
             float length = (float) Math.hypot(dx, dy);
             if (length <= 0) return;
@@ -192,11 +190,18 @@ final class MarksLayer extends View {
             acrossX = -alongY;
             acrossY = alongX;
             float neck = length - r;
-            points = new float[]{-n, tail, -n, neck, -a, neck, 0, length, a, neck, n, neck, n, tail};
+            points[0] = -n; points[1] = tail;
+            points[2] = -n; points[3] = neck;
+            points[4] = -a; points[5] = neck;
+            points[6] = 0; points[7] = length;
+            points[8] = a; points[9] = neck;
+            points[10] = n; points[11] = neck;
+            points[12] = n; points[13] = tail;
+            count = 14;
         }
 
         path.reset();
-        for (int i = 0; i < points.length; i += 2) {
+        for (int i = 0; i < count; i += 2) {
             float x = fromX + points[i] * acrossX + points[i + 1] * alongX;
             float y = fromY + points[i] * acrossY + points[i + 1] * alongY;
             if (i == 0) path.moveTo(x, y);

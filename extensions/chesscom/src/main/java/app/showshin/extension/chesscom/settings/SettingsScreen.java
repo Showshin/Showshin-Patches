@@ -64,10 +64,12 @@ import app.showshin.extension.chesscom.arrows.Arrows;
 import app.showshin.extension.chesscom.board.BoardColors;
 import app.showshin.extension.chesscom.board.MoveDots;
 import app.showshin.extension.chesscom.board.MoveHighlights;
+import app.showshin.extension.chesscom.board.MoveSpeech;
 import app.showshin.extension.chesscom.discord.DiscordAuth;
 import app.showshin.extension.chesscom.discord.DiscordPresence;
 import app.showshin.extension.chesscom.discord.DiscordSettings;
 import app.showshin.extension.chesscom.gamereview.GameReview;
+import app.showshin.extension.chesscom.gamereview.MistakeBook;
 import app.showshin.extension.chesscom.gamereview.ReviewChooser;
 import app.showshin.extension.chesscom.home.HomeLayout;
 import app.showshin.extension.chesscom.home.HomeTabs;
@@ -81,6 +83,7 @@ import app.showshin.extension.chesscom.stockfish.BridgeDiscovery;
 import app.showshin.extension.chesscom.stockfish.BridgeSettings;
 import app.showshin.extension.chesscom.stockfish.NetEngine;
 import app.showshin.extension.chesscom.theme.Accent;
+import app.showshin.extension.chesscom.train.TrainHub;
 
 /**
  * Showshin's Patches screens in the Chess Studio design language (Bento Command main hub +
@@ -104,8 +107,8 @@ public final class SettingsScreen extends ContextWrapper {
     private static final String[][] GROUP_DEFS = {
         {GRP_ADV_REVIEW, Features.GREAT_MOVES, Features.COMPUTER_REVIEW, Features.NETWORK_SCAN},
         {GRP_LOOK, Features.AMOLED, Features.THEME_UNLOCK, Features.ARCADE, Features.ARROWS, Features.ARROWS_REVIEWS,
-            Features.COORDINATES, Features.CUSTOM_HOME, Features.CUSTOM_TABS},
-        {GRP_PLAY, Features.PREMIUM_UNLOCK, Features.BOT_UNLOCK, Features.UNLIMITED_COACH,
+            Features.COORDINATES, Features.MOVE_SPEECH, Features.CUSTOM_HOME, Features.CUSTOM_TABS},
+        {GRP_PLAY, Features.TRAIN_HUB, Features.PREMIUM_UNLOCK, Features.BOT_UNLOCK, Features.UNLIMITED_COACH,
             Features.SHORT_TIME_CONTROLS},
         {GRP_PRIVACY, Features.NO_ADS, Features.HIDE_PREMIUM, Features.LIMIT_TOASTS,
             Features.NO_RATING_PROMPTS, Features.DISABLE_TELEMETRY, Features.DISABLE_FLAG_SECURE},
@@ -152,6 +155,7 @@ public final class SettingsScreen extends ContextWrapper {
     }
 
     private Pages pages;
+    private boolean skipNextResume;
 
     SettingsScreen(Context base) {
         super(base);
@@ -162,7 +166,13 @@ public final class SettingsScreen extends ContextWrapper {
     void pages(Pages pages) { this.pages = pages; }
     int welcomeStep() { return welcomeStep; }
 
-    void resume() { render(); }
+    void resume() {
+        if (skipNextResume) {
+            skipNextResume = false;
+            return;
+        }
+        render();
+    }
     void pause() {}
 
     void destroy() {
@@ -213,6 +223,7 @@ public final class SettingsScreen extends ContextWrapper {
             return insets;
         });
         render();
+        skipNextResume = true;
         return root;
     }
 
@@ -236,10 +247,12 @@ public final class SettingsScreen extends ContextWrapper {
         if (Features.PAGE_HOME.equals(page)) return Strings.t("Home screen");
         if (Features.PAGE_TABS.equals(page)) return Strings.t("Bottom bar");
         if (Features.PAGE_BOARD_COLORS.equals(page)) return Strings.t("Board colors");
+        if (Features.PAGE_MOVE_SPEECH.equals(page)) return Strings.t("Speak moves");
         if (Features.PAGE_ARCADE.equals(page)) return Strings.t("Arcade animations");
         if (Features.PAGE_ACCENT.equals(page)) return Strings.t("Accent color");
         if (Features.PAGE_STOCKFISH.equals(page)) return Strings.t("Stockfish analysis");
         if (Features.PAGE_PUZZLES.equals(page)) return Strings.t("Lichess Puzzles");
+        if (Features.PAGE_TRAIN_HUB.equals(page)) return Strings.t("Showshin Train");
         if (Features.PAGE_GAME_REVIEW.equals(page)) return Strings.t("Game Review");
         if (Features.PAGE_COMPUTER_REVIEW.equals(page)) return Strings.t("Game Review on your computer");
         if (Features.PAGE_NETWORK_SCAN.equals(page)) return Strings.t("Find the computer");
@@ -324,10 +337,12 @@ public final class SettingsScreen extends ContextWrapper {
         if (Features.PAGE_HOME.equals(page)) renderHome();
         else if (Features.PAGE_TABS.equals(page)) renderTabs();
         else if (Features.PAGE_BOARD_COLORS.equals(page)) renderBoardColors();
+        else if (Features.PAGE_MOVE_SPEECH.equals(page)) renderMoveSpeech();
         else if (Features.PAGE_ARCADE.equals(page)) renderArcade();
         else if (Features.PAGE_ACCENT.equals(page)) renderAccent();
         else if (Features.PAGE_STOCKFISH.equals(page)) renderStockfish();
         else if (Features.PAGE_PUZZLES.equals(page)) renderPuzzles();
+        else if (Features.PAGE_TRAIN_HUB.equals(page)) renderTrainHub();
         else if (Features.PAGE_GAME_REVIEW.equals(page)) renderGameReview();
         else if (Features.PAGE_COMPUTER_REVIEW.equals(page)) renderComputerReview();
         else if (Features.PAGE_NETWORK_SCAN.equals(page)) renderNetworkScan();
@@ -396,6 +411,7 @@ public final class SettingsScreen extends ContextWrapper {
         Features.setEnabled(id, checked);
         if (Features.DISABLE_FLAG_SECURE.equals(id) && checked) FlagSecure.applyAll();
         if (Features.COORDINATES.equals(id)) Arrows.invalidateAll();
+        if (Features.MOVE_SPEECH.equals(id) && !checked) MoveSpeech.stop();
         if (NEED_RESTART.contains(id)) restartNeeded();
         else render();
     }
@@ -1110,6 +1126,15 @@ public final class SettingsScreen extends ContextWrapper {
         }
         list.addView(caption(Strings.t("Up to") + " " + HomeTabs.MAX_MIDDLE_TABS + " "
             + Strings.t("tabs. The new bar shows after a restart.")));
+
+        LinearLayout resetCard = card();
+        resetCard.addView(actionRow("Reset to default",
+            "Restores the default bottom bar order.", () -> {
+                HomeTabs.resetToDefault();
+                restartNeeded();
+                render();
+            }));
+        list.addView(resetCard, cardParams(10));
     }
 
     private String tabTitle(String name) {
@@ -1768,6 +1793,87 @@ public final class SettingsScreen extends ContextWrapper {
         }));
     }
 
+    private void renderTrainHub() {
+        boolean on = Features.isEnabled(Features.TRAIN_HUB);
+        LinearLayout master = card();
+        master.addView(switchRow("Showshin Train",
+            "Unlock native Train with spaced-repetition practice.",
+            on, checked -> onFeatureToggled(Features.TRAIN_HUB, checked)));
+        master.addView(divider(16));
+        master.addView(infoRow("Detected Chess.com plan", TrainHub.realPlanName()));
+        master.addView(divider(16));
+        master.addView(infoRow("Personal mistakes",
+            app.showshin.extension.chesscom.train.RecentGamesHarvester.statusLine(this)));
+        list.addView(master, cardParams(8));
+
+        list.addView(header("Train tab behavior"));
+        list.addView(segments(
+            new String[]{"Auto (by plan)", "Always Showshin", "Chess.com"},
+            TrainHub.mode(),
+            index -> {
+                TrainHub.setMode(index);
+                render();
+            }), cardParams());
+        list.addView(caption("Automatically unlocks native Train with forgetting-curve drills when your real plan is not Diamond."));
+
+        LinearLayout actions = card();
+        boolean scanning = app.showshin.extension.chesscom.train.RecentGamesHarvester.isRunning();
+        actions.addView(actionRow(
+            scanning ? "Scanning recent games…" : "Scan recent games now",
+            "Analyzes your last 50 Chess.com games offline with Stockfish Lite.", () -> {
+                app.showshin.extension.chesscom.train.RecentGamesHarvester.triggerAsync(this, true);
+                render();
+                list.postDelayed(this::render, 2000);
+            }));
+        actions.addView(divider(16));
+        actions.addView(actionRow("Reset training memory",
+            "Resets forgetting-curve weights and repetition history.", () -> {
+                app.showshin.extension.chesscom.train.TrainMemory.clear(this);
+                Utils.toast(Strings.t("Training memory cleared"));
+            }));
+        actions.addView(divider(16));
+        actions.addView(actionRow("Clear Mistake Book",
+            "Removes saved mistake entries from this phone.", () -> {
+                MistakeBook.clear(this);
+                app.showshin.extension.chesscom.train.RecentGamesHarvester.clearHistory(this);
+                Utils.toast(Strings.t("Mistake Book cleared"));
+                render();
+            }));
+        list.addView(actions, cardParams(10));
+    }
+
+    private void renderMoveSpeech() {
+        boolean on = Features.isEnabled(Features.MOVE_SPEECH);
+        LinearLayout master = card();
+        master.addView(switchRow("Speak moves", "Announce moves and tapped squares aloud.",
+            on, checked -> onFeatureToggled(Features.MOVE_SPEECH, checked)));
+        list.addView(master, cardParams(8));
+
+        LinearLayout modes = card();
+        modes.addView(switchRow("Speak each move played", "Read moves aloud as they happen on the board.",
+            MoveSpeech.speakMoves(), MoveSpeech::setSpeakMoves));
+        modes.addView(divider(16));
+        modes.addView(switchRow("Speak square on tap", "Read the coordinate (a1–h8) when you tap a square.",
+            MoveSpeech.speakTap(), MoveSpeech::setSpeakTap));
+        list.addView(modes, cardParams(10));
+
+        list.addView(header("Voice"));
+        LinearLayout speedCard = card();
+        speedCard.setPadding(dp(16), dp(14), dp(16), dp(14));
+        TextView speedLabel = text(Strings.t("Speech speed"), 13.5f, UiKit.MUTED);
+        speedCard.addView(speedLabel, matchWrap());
+        LinearLayout.LayoutParams segParams = matchWrap();
+        segParams.topMargin = dp(10);
+        speedCard.addView(segments(MoveSpeech.RATE_NAMES, MoveSpeech.rateIndex(), MoveSpeech::setRateIndex), segParams);
+        list.addView(speedCard, cardParams());
+
+        LinearLayout testCard = card();
+        testCard.addView(actionRow("Test voice", "Plays a sample line using your phone's voice engine.",
+            MoveSpeech::testVoice));
+        list.addView(testCard, cardParams(8));
+        list.addView(caption("Uses Android's built-in text-to-speech offline."));
+    }
+
     private void renderGreatMoves() {
         boolean stockfish = Features.stockfishPatched();
         boolean computer = GameReview.computerReview();
@@ -1985,8 +2091,8 @@ public final class SettingsScreen extends ContextWrapper {
             LinearLayout metaCard = card();
             list.addView(metaCard, cardParams(10));
             metaCard.addView(switchRow(
-                "Include device, patch info & logs",
-                "App version, Android, device, enabled patches and recent logs.",
+                "Include device, patch info & full logs",
+                "Uploads full app logs (not truncated) and links them in your issue.",
                 true,
                 checked -> includeDevice[0] = checked));
         }
@@ -1995,11 +2101,31 @@ public final class SettingsScreen extends ContextWrapper {
         LinearLayout.LayoutParams submitParams = matchWrap();
         submitParams.setMargins(dp(14), dp(16), dp(14), dp(8));
         submit.setOnClickListener(view -> submitFeedback(
+            submit,
             isBug,
             titleInput.getText().toString().trim(),
             bodyInput.getText().toString().trim(),
             includeDevice[0]));
         list.addView(submit, submitParams);
+
+        if (isBug) {
+            TextView shareBtn = UiKit.secondaryButton(this, Strings.t("Share full log"));
+            LinearLayout.LayoutParams shareParams = matchWrap();
+            shareParams.setMargins(dp(14), dp(2), dp(14), dp(8));
+            shareBtn.setOnClickListener(view -> new Thread(() -> {
+                String full = buildEnvironmentBlock() + "\n\n=== FULL APP LOG ===\n" + AppLog.full();
+                runOnUiThread(() -> {
+                    try {
+                        Intent send = new Intent(Intent.ACTION_SEND);
+                        send.setType("text/plain");
+                        send.putExtra(Intent.EXTRA_SUBJECT, "Showshin's Patches full log");
+                        send.putExtra(Intent.EXTRA_TEXT, AppLog.clipSafe(full));
+                        startActivity(Intent.createChooser(send, Strings.t("Share full log")));
+                    } catch (Throwable ignored) {}
+                });
+            }, "morphe-bug-share").start());
+            list.addView(shareBtn, shareParams);
+        }
 
         list.addView(caption("Opens GitHub in your browser with your report pre-filled so you can review and post it."));
     }
@@ -2020,58 +2146,96 @@ public final class SettingsScreen extends ContextWrapper {
         return input;
     }
 
-    private void submitFeedback(boolean isBug, String title, String details, boolean includeDevice) {
+    private String buildEnvironmentBlock() {
+        StringBuilder env = new StringBuilder();
+        env.append("### Environment\n");
+        env.append("- **App:** ").append(appVersion()).append('\n');
+        env.append("- **Patch:** Showshin's Patches v").append(patchVersion()).append('\n');
+        env.append("- **Device:** ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
+        env.append("- **Android:** ").append(Build.VERSION.RELEASE)
+            .append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n");
+        env.append("- **Enabled patches:** ").append(enabledPatchSummary());
+        return env.toString();
+    }
+
+    private void submitFeedback(TextView submitBtn, boolean isBug, String title, String details, boolean includeDevice) {
         if (title.isEmpty()) {
             Utils.toast(Strings.t("Please enter a title first."));
             return;
         }
         String prefix = isBug ? "[Bug] " : "[Request] ";
         String fullTitle = title.startsWith("[") ? title : prefix + title;
-        StringBuilder body = new StringBuilder();
-        body.append(isBug ? "### Description\n" : "### Feature Request\n");
-        body.append(details.isEmpty() ? "_No additional details provided._" : details);
-        if (includeDevice) {
-            body.append("\n\n### Environment\n");
-            body.append("- **App:** ").append(appVersion()).append('\n');
-            body.append("- **Patch:** Showshin's Patches v").append(patchVersion()).append('\n');
-            body.append("- **Device:** ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
-            body.append("- **Android:** ").append(Build.VERSION.RELEASE)
-                .append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n");
-            body.append("- **Enabled patches:** ").append(enabledPatchSummary());
+        StringBuilder baseBody = new StringBuilder();
+        baseBody.append(isBug ? "### Description\n" : "### Feature Request\n");
+        baseBody.append(details.isEmpty() ? "_No additional details provided._" : details);
+        String envBlock = includeDevice ? buildEnvironmentBlock() : "";
+        if (!envBlock.isEmpty()) baseBody.append("\n\n").append(envBlock);
+
+        if (!(isBug && includeDevice)) {
+            openIssueUrl(isBug, fullTitle, baseBody.toString(), baseBody.toString(), false);
+            return;
         }
-        String fullLogs = (isBug && includeDevice) ? AppLog.recent(8000) : "";
-        String urlLogs = (isBug && includeDevice) ? AppLog.recent(1400) : "";
-        StringBuilder fullBuilder = new StringBuilder(body);
-        if (!fullLogs.isEmpty()) {
-            fullBuilder.append("\n\n<details>\n<summary>Recent app logs</summary>\n\n```\n")
-                .append(fullLogs)
-                .append("\n```\n</details>");
-        }
-        StringBuilder urlBuilder = new StringBuilder(body);
-        if (!urlLogs.isEmpty()) {
-            urlBuilder.append("\n\n<details>\n<summary>Recent app logs</summary>\n\n```\n")
-                .append(urlLogs)
-                .append("\n```\n</details>");
-        }
-        String fullBody = fullBuilder.toString();
-        String urlBody = urlBuilder.toString();
-        boolean copied = false;
-        if (urlBody.length() > 2800 || fullLogs.length() > urlLogs.length()) {
-            copyText(fullBody);
-            copied = true;
-            if (urlBody.length() > 2800) {
-                urlBody = urlBody.substring(0, 2800) + "\n...(full report & logs copied to clipboard)";
+
+        submitBtn.setEnabled(false);
+        submitBtn.setText(Strings.t("Uploading full log…"));
+        new Thread(() -> {
+            String fullLogs = AppLog.full();
+            String uploadPayload = envBlock + "\n\n=== FULL APP LOG ===\n"
+                + (fullLogs.isEmpty() ? "(empty)" : fullLogs);
+            String logUrl = fullLogs.isEmpty() ? null : AppLog.uploadFullLog(uploadPayload);
+
+            int lines = fullLogs.isEmpty() ? 0 : fullLogs.split("\n").length;
+            int kb = Math.max(1, (fullLogs.length() + 1023) / 1024);
+            String tailPreview = fullLogs.length() > 1000
+                ? fullLogs.substring(fullLogs.length() - 1000) : fullLogs;
+
+            StringBuilder issueBody = new StringBuilder(baseBody);
+            if (logUrl != null) {
+                issueBody.append("\n\n### Full App Logs\n")
+                    .append("- **Full log (").append(kb).append(" KB, ").append(lines).append(" lines):** ")
+                    .append(logUrl);
+            } else if (!fullLogs.isEmpty()) {
+                issueBody.append("\n\n### Full App Logs\n")
+                    .append("_(Upload failed — full log copied to clipboard, please paste below)_");
             }
+            if (!tailPreview.isEmpty()) {
+                issueBody.append("\n\n<details>\n<summary>Latest log tail</summary>\n\n```\n")
+                    .append(tailPreview)
+                    .append("\n```\n</details>");
+            }
+
+            String fullClipboard = baseBody + "\n\n=== FULL APP LOG (" + kb + " KB) ===\n" + fullLogs;
+            runOnUiThread(() -> {
+                submitBtn.setEnabled(true);
+                submitBtn.setText(Strings.t("Submit via GitHub"));
+                if (logUrl != null) {
+                    Utils.toast(Strings.t("Full log uploaded and attached."));
+                    openIssueUrl(true, fullTitle, issueBody.toString(), fullClipboard, false);
+                } else {
+                    copyText(fullClipboard);
+                    Utils.toast(Strings.t("Full report copied to clipboard."));
+                    openIssueUrl(true, fullTitle, issueBody.toString(), fullClipboard, true);
+                }
+            });
+        }, "morphe-bug-upload").start();
+    }
+
+    private void openIssueUrl(boolean isBug, String fullTitle, String urlBody, String fallbackCopy, boolean alreadyCopied) {
+        if (urlBody.length() > 4000) {
+            if (!alreadyCopied) {
+                copyText(fallbackCopy);
+                Utils.toast(Strings.t("Full report copied to clipboard."));
+            }
+            urlBody = urlBody.substring(0, 4000) + "\n...(full log copied to clipboard)";
         }
         try {
             String url = ISSUES_URL
                 + "?labels=" + (isBug ? "bug" : "enhancement")
                 + "&title=" + URLEncoder.encode(fullTitle, "UTF-8")
                 + "&body=" + URLEncoder.encode(urlBody, "UTF-8");
-            if (copied) Utils.toast(Strings.t("Full report copied to clipboard."));
             browse(url);
         } catch (Throwable t) {
-            copyText(fullTitle + "\n\n" + fullBody);
+            copyText(fullTitle + "\n\n" + fallbackCopy);
             Utils.toast(Strings.t("Report copied to clipboard."));
             browse(ISSUES_URL);
         }
@@ -2103,7 +2267,7 @@ public final class SettingsScreen extends ContextWrapper {
     private void copyText(String value) {
         try {
             ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Showshin Report", value));
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Showshin Report", AppLog.clipSafe(value)));
         } catch (Throwable ignored) {
             // Clipboard unavailable.
         }

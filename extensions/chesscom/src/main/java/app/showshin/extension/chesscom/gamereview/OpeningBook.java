@@ -113,12 +113,6 @@ public final class OpeningBook {
         t.start();
     }
 
-    /** Number of named openings (0 if the book failed to load). */
-    public static int size() {
-        load();
-        return lines.size();
-    }
-
     /**
      * Longest named opening that the game follows, and how many leading plies are theory.
      *

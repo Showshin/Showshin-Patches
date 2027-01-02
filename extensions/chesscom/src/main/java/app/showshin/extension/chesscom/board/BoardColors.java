@@ -1,7 +1,6 @@
 package app.showshin.extension.chesscom.board;
 
 import android.content.SharedPreferences;
-import android.graphics.Color;
 
 import app.showshin.extension.chesscom.Features;
 import app.showshin.extension.chesscom.Utils;
@@ -37,9 +36,12 @@ public final class BoardColors {
 
     private static final String DARK = "board_dark";
     private static final String LIGHT = "board_light";
+    private static final int DEFAULT_DARK = 0xFF779952;
+    private static final int DEFAULT_LIGHT = 0xFFEDEED1;
 
     private static Object background;
     private static int backgroundDark, backgroundLight;
+    private static Integer cachedDark, cachedLight;
 
     private BoardColors() {}
 
@@ -48,18 +50,32 @@ public final class BoardColors {
     }
 
     public static int dark() {
+        Integer cached = cachedDark;
+        if (cached != null) return cached;
         SharedPreferences preferences = Features.preferences();
-        return preferences == null ? Color.parseColor(PRESETS[0][1]) : preferences.getInt(DARK, Color.parseColor(PRESETS[0][1]));
+        if (preferences == null) return DEFAULT_DARK;
+        int value = preferences.getInt(DARK, DEFAULT_DARK);
+        cachedDark = value;
+        return value;
     }
 
     public static int light() {
+        Integer cached = cachedLight;
+        if (cached != null) return cached;
         SharedPreferences preferences = Features.preferences();
-        return preferences == null ? Color.parseColor(PRESETS[0][2]) : preferences.getInt(LIGHT, Color.parseColor(PRESETS[0][2]));
+        if (preferences == null) return DEFAULT_LIGHT;
+        int value = preferences.getInt(LIGHT, DEFAULT_LIGHT);
+        cachedLight = value;
+        return value;
     }
 
     public static void set(int dark, int light) {
+        int d = dark | 0xFF000000;
+        int l = light | 0xFF000000;
+        cachedDark = d;
+        cachedLight = l;
         SharedPreferences preferences = Features.preferences();
-        if (preferences != null) preferences.edit().putInt(DARK, dark | 0xFF000000).putInt(LIGHT, light | 0xFF000000).apply();
+        if (preferences != null) preferences.edit().putInt(DARK, d).putInt(LIGHT, l).apply();
     }
 
     /** Name of the app's plain-colour board background class, filled in by the patch. */

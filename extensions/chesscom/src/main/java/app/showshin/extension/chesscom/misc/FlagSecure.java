@@ -24,7 +24,9 @@ public final class FlagSecure {
     public static void apply(Activity activity) {
         if (activity == null || !disabled()) return;
         Window window = activity.getWindow();
-        if (window != null) window.clearFlags(SECURE);
+        if (window == null) return;
+        WindowManager.LayoutParams attrs = window.getAttributes();
+        if (attrs != null && (attrs.flags & SECURE) != 0) window.clearFlags(SECURE);
     }
 
     public static void applyAll() {

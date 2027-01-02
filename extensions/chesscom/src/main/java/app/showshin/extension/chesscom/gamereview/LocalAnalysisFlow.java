@@ -391,6 +391,7 @@ final class LocalAnalysisFlow {
                 // Saved by an older version: its marks, link and settings entry are out of date.
                 SavedReviews.saveMeta(context, savedKey, data);
             }
+            MistakeBook.ingestReview(context, fens, playedLans, data);
             // Where Lichess marked a move, chess.com shows Lichess's better move; Stockfish keeps off it.
             if (lichess) GameReview.setLichessReview(fens, data);
 

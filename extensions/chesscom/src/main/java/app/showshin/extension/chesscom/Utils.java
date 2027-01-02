@@ -15,6 +15,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 
 import app.showshin.extension.chesscom.account.AccountSwitcher;
 import app.showshin.extension.chesscom.crash.CrashHandler;
@@ -31,6 +32,7 @@ public final class Utils {
     private static String resourcePackage;
     private static WeakReference<Activity> resumedActivity = new WeakReference<>(null);
     private static final List<WeakReference<Activity>> LIVE_ACTIVITIES = new ArrayList<>();
+    private static final ConcurrentHashMap<String, Integer> RESOURCE_IDS = new ConcurrentHashMap<>();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private Utils() {}
@@ -130,7 +132,7 @@ public final class Utils {
         Context c = application;
         if (c == null) return fallback;
         try {
-            int id = c.getResources().getIdentifier(name, "string", resourcePackage(c));
+            int id = resourceId(name, "string");
             return id == 0 ? fallback : c.getString(id);
         } catch (Throwable t) {
             return fallback;
@@ -139,8 +141,13 @@ public final class Utils {
 
     public static int resourceId(String name, String type) {
         Context c = application;
-        if (c == null) return 0;
-        return c.getResources().getIdentifier(name, type, resourcePackage(c));
+        if (c == null || name == null || type == null) return 0;
+        String key = type + ':' + name;
+        Integer cached = RESOURCE_IDS.get(key);
+        if (cached != null) return cached;
+        int id = c.getResources().getIdentifier(name, type, resourcePackage(c));
+        RESOURCE_IDS.put(key, id);
+        return id;
     }
 
     /** The package the app's resources live under, which a renamed clone may keep as com.chess. */

@@ -85,13 +85,20 @@ public final class UiKit {
         return Color.rgb(r, g, b);
     }
 
+    private static volatile String cachedPatchVersion;
+
     public static String patchVersion(Context context) {
+        String cached = cachedPatchVersion;
+        if (cached != null) return cached;
         if (context == null) return "dev";
         try {
             int id = Utils.resourceId("morphe_patches_version", "string");
             if (id != 0) {
                 String v = context.getString(id);
-                if (v != null && !v.trim().isEmpty()) return v.trim();
+                if (v != null && !v.trim().isEmpty()) {
+                    cachedPatchVersion = v.trim();
+                    return cachedPatchVersion;
+                }
             }
         } catch (Throwable ignored) {
             // Fall through when string resource is absent.

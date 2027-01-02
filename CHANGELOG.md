@@ -1,3 +1,28 @@
+# [1.28.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.28.0) (2027-01-02)
+
+### Highlights
+
+* **Showshin Train — Personalized Spaced-Repetition Training & Mistake Book (#16, #19):**
+  * **Native Train unlock with real-tier detection:** automatically checks your actual (unspoofed) Chess.com subscription tier and unlocks Chess.com's native **Train** screen for non-Diamond accounts, keeping Chess.com's native UI and progress bar layout intact (configurable under **Showshin's Patches → Play & Unlocks → Showshin Train**).
+  * **Automatic 50-game background Mistake Book:** fetches your last 50 played Chess.com games, scans them locally in the background using 2 Stockfish Lite (`MultiPV=2`) workers (pauses automatically during live games), and extracts your mistakes across **Opening**, **Strategy (Middlegame)**, **Endgame**, **Blunders**, and **Misses** with time-control awareness and critical-position tagging.
+  * **FSRS v5 spaced repetition:** schedules drills with FSRS v5 DSR scheduling so mistakes you tend to miss return at the right interval, while letting you practice **Retry Blunders**, **Retry Misses**, **Your Opening Mistakes**, **Your Strategy Mistakes**, and **Your Endgame Mistakes** directly on the board.
+* **Speak Moves & Square Coordinates (#21):**
+  * Added **Speak moves** under **Showshin's Patches → Board & Look → Speak moves** (included by default, turned **off** until you enable it): announces each move just made on the board and/or speaks square coordinates (`a1–h8`) when tapping a square, with voice/speed controls and debounced scrubbing.
+* **Updated Default Bottom Bar:**
+  * Default navigation bar is now **`Home · Puzzles · Train · Learn · More`**, with a one-tap **Reset to default** button in **Bottom bar** settings.
+* **Full-Log Bug Reports & Safer Log Viewer:**
+  * **Report a bug**, **App logs**, and **Crash screen** now support attaching/sharing the **full** app log (with automatic safe clipboard sizing to prevent `TransactionTooLargeException`, buffered log writes, and proper file reopen after clearing logs).
+* **FPS, Memory & Smoothness Optimizations:**
+  * **Zero-jank board & UI hot paths:** cached feature flags (`ConcurrentHashMap`), cached v2 board reflection misses (`BoardViews`) to eliminate per-frame exception traces, replaced hot regexes and per-frame allocations in `Board`, `MarksLayer`, `Arrows`, `Decor`, `Recolor`, `San`, and `MoveSpeech`, and avoided duplicate renders on Settings open.
+  * **Offloaded main-thread I/O & SQLite:** replaced `ORDER BY RANDOM()` full-table scans in `PuzzleStore` with O(1) indexed offset sampling + batched transactions, moved Lichess puzzle DB checks, `TrainMemory` saves, and `DiscordGateway` socket I/O off the main thread, and added in-memory caches for `MistakeBook`, `SavedReviews`, `AccountVault`, and `TrainHub`.
+  * **Memory & lifecycle leak fixes:** fixed `Arcade` / `ArcadeLayer` View & infinite `ValueAnimator` retention on detach, switched `MoveDots` caches to `WeakReference`, cleared `LichessPuzzles` session references on exit, cleaned up `ChessBirdActivity`'s `ServiceWorkerClient`, and properly destroyed `LichessLoginScreen`'s `WebView`.
+  * **Mistake classification fixes:** fixed middlegame mistakes being misclassified as Endgame when games end before an endgame (`endStart == -1`), and fixed line-2 mate eval clamping in `RecentGamesHarvester`.
+* **Optional `Enable debugging` patch (`default = false`):** opt-in patch for developers/testers needing `android:debuggable="true"` on emulators like Tinydroid.
+
+### UI & Translations
+
+* Synced all **500/500** UI strings across all 10 supported languages (`en`, `vi`, `ru`, `es`, `zh`, `pt`, `fr`, `de`, `hi`, `id`) for Showshin Train, Speak moves, Bottom bar reset, and full-log bug reports.
+
 # [1.27.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.27.0) (2027-01-01)
 
 ### Highlights

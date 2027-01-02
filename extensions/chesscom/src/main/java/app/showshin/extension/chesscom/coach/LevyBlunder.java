@@ -50,6 +50,10 @@ public final class LevyBlunder {
     private static ValueAnimator animator;
     private static boolean drawingOverlay;
     private static int cachedDrawableId;
+    private static Class<?> cachedAvatarClass;
+    private static Field cachedAvatarUrlField;
+    private static WeakReference<Object> lastAvatarRef = new WeakReference<>(null);
+    private static boolean lastAvatarIsLevy;
 
     private LevyBlunder() {}
 
@@ -207,8 +211,16 @@ public final class LevyBlunder {
             });
             return 0f;
         }
-        if (!isLevyUrl(extractUrl(coachAvatar))) return 0f;
+        if (!isLevyAvatar(coachAvatar)) return 0f;
         return Math.max(0f, Math.min(1f, progress));
+    }
+
+    private static boolean isLevyAvatar(Object coachAvatar) {
+        if (lastAvatarRef.get() == coachAvatar) return lastAvatarIsLevy;
+        boolean levy = isLevyUrl(extractUrl(coachAvatar));
+        lastAvatarRef = new WeakReference<>(coachAvatar);
+        lastAvatarIsLevy = levy;
+        return levy;
     }
 
     private static boolean isLevyUrl(String url) {
@@ -219,11 +231,21 @@ public final class LevyBlunder {
 
     private static String extractUrl(Object coachAvatar) {
         try {
-            for (Field f : coachAvatar.getClass().getDeclaredFields()) {
-                if (f.getType() == String.class) {
-                    f.setAccessible(true);
-                    Object v = f.get(coachAvatar);
-                    if (v instanceof String) return (String) v;
+            Class<?> cls = coachAvatar.getClass();
+            Field f = cachedAvatarClass == cls ? cachedAvatarUrlField : null;
+            if (f != null) {
+                Object v = f.get(coachAvatar);
+                if (v instanceof String) return (String) v;
+            }
+            for (Field candidate : cls.getDeclaredFields()) {
+                if (candidate.getType() == String.class) {
+                    candidate.setAccessible(true);
+                    Object v = candidate.get(coachAvatar);
+                    if (v instanceof String) {
+                        cachedAvatarClass = cls;
+                        cachedAvatarUrlField = candidate;
+                        return (String) v;
+                    }
                 }
             }
         } catch (Throwable ignored) {}
