@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="151" height="28" viewBox="0 0 151 28" role="img" aria-label="Release: v1.28.0">
+  <defs>
+    <clipPath id="pr">
+      <rect x="0.5" y="0.5" width="150" height="27" rx="13.5"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#pr)">
+    <rect x="0" y="0" width="91" height="28" fill="#161B22"/>
+    <rect x="91" y="0" width="60" height="28" fill="#5E9E36"/>
+  </g>
+  <rect x="0.5" y="0.5" width="150" height="27" rx="13.5" fill="none" stroke="#30363D" stroke-width="1"/>
+  <g transform="translate(9, 7)" fill="#81B64C">
+    <circle cx="7" cy="3.2" r="2.1"/>
+    <path d="M5.1 5.8h3.8c.25 0 .45.2.45.45s-.2.45-.45.45h-.6c.22 1.45.95 2.75 1.9 3.65H3.75c.95-.9 1.68-2.2 1.9-3.65h-.55a.45.45 0 010-.9zM3 11.2h8c.4 0 .75.35.75.75v.85H2.25v-.85c0-.4.35-.75.75-.75z"/>
+  </g>
+  <line x1="30" y1="7" x2="30" y2="21" stroke="#30363D" stroke-width="1" stroke-opacity="0.85"/>
+  <text x="38" y="18" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">Release</text>
+  <text x="101" y="18" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700">v1.28.0</text>
+</svg>

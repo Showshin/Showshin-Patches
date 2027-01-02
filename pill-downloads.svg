@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="152" height="28" viewBox="0 0 152 28" role="img" aria-label="Downloads: 5.4k">
+  <defs>
+    <clipPath id="pd">
+      <rect x="0.5" y="0.5" width="151" height="27" rx="13.5"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#pd)">
+    <rect x="0" y="0" width="106" height="28" fill="#161B22"/>
+    <rect x="106" y="0" width="46" height="28" fill="#21262D"/>
+  </g>
+  <rect x="0.5" y="0.5" width="151" height="27" rx="13.5" fill="none" stroke="#30363D" stroke-width="1"/>
+  <g transform="translate(10, 8)" fill="none" stroke="#8B949E" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6 1.5v7M3.5 6.5L6 9l2.5-2.5M2 10.5h8"/>
+  </g>
+  <line x1="30" y1="7" x2="30" y2="21" stroke="#30363D" stroke-width="1" stroke-opacity="0.85"/>
+  <text x="38" y="18" fill="#8B949E" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">Downloads</text>
+  <text x="116" y="18" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700">5.4k</text>
+</svg>

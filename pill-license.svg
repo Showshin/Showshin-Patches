@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="28" viewBox="0 0 160 28" role="img" aria-label="License: GPL-3.0">
+  <defs>
+    <clipPath id="pl">
+      <rect x="0.5" y="0.5" width="159" height="27" rx="13.5"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#pl)">
+    <rect x="0" y="0" width="91" height="28" fill="#161B22"/>
+    <rect x="91" y="0" width="69" height="28" fill="#21262D"/>
+  </g>
+  <rect x="0.5" y="0.5" width="159" height="27" rx="13.5" fill="none" stroke="#30363D" stroke-width="1"/>
+  <g transform="translate(10, 8)" fill="none" stroke="#8B949E" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6 1.2l4 1.8v3.1c0 2.4-1.7 4.1-4 4.9-2.3-.8-4-2.5-4-4.9V3l4-1.8z"/>
+  </g>
+  <line x1="30" y1="7" x2="30" y2="21" stroke="#30363D" stroke-width="1" stroke-opacity="0.85"/>
+  <text x="38" y="18" fill="#8B949E" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">License</text>
+  <text x="101" y="18" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700">GPL-3.0</text>
+</svg>
