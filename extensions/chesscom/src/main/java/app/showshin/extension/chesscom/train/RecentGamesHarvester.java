@@ -30,6 +30,7 @@ import app.showshin.extension.chesscom.gamereview.LichessMath;
 import app.showshin.extension.chesscom.gamereview.MistakeBook;
 import app.showshin.extension.chesscom.lichesspuzzle.San;
 import app.showshin.extension.chesscom.misc.Network;
+import app.showshin.extension.chesscom.settings.Strings;
 import app.showshin.extension.chesscom.stockfish.Engine;
 
 /**
@@ -52,8 +53,19 @@ public final class RecentGamesHarvester {
     private static final long MIN_COOLDOWN_MS = 10 * 60_000L;
 
     private static final AtomicBoolean RUNNING = new AtomicBoolean(false);
+    private static final class RecentIdsCache {
+        final String user;
+        final Set<String> ids;
+
+        RecentIdsCache(String user, Set<String> ids) {
+            this.user = user;
+            this.ids = ids;
+        }
+    }
+
     private static final Object DONE_LOCK = new Object();
     private static Set<String> cachedDoneIds;
+    private static volatile RecentIdsCache recentIdsCache;
     private static volatile long lastCompletedMs;
     private static final AtomicInteger SCANNED_THIS_RUN = new AtomicInteger(0);
     private static volatile int targetThisRun;
@@ -68,6 +80,8 @@ public final class RecentGamesHarvester {
         long now = System.currentTimeMillis();
         if (!force && lastCompletedMs > 0 && now - lastCompletedMs < MIN_COOLDOWN_MS) return;
         if (!RUNNING.compareAndSet(false, true)) return;
+        SCANNED_THIS_RUN.set(0);
+        targetThisRun = 0;
 
         Thread t = new Thread(() -> {
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
@@ -94,14 +108,101 @@ public final class RecentGamesHarvester {
         int scanned = loadDoneIds(context).size();
         if (RUNNING.get()) {
             return targetThisRun > 0
-                ? String.format(Locale.US, "Scanning recent games (%d/%d)… %d mistakes",
+                ? Strings.t("Scanning recent games (%d/%d)… %d mistakes",
                     SCANNED_THIS_RUN.get(), targetThisRun, mistakes)
-                : "Fetching recent Chess.com games…";
+                : Strings.t("Fetching recent Chess.com games…");
         }
         if (scanned > 0 || mistakes > 0) {
-            return String.format(Locale.US, "%d games scanned · %d personal mistakes ready", scanned, mistakes);
+            return Strings.t("%d games scanned · %d personal mistakes ready", scanned, mistakes);
         }
-        return lastStatus.isEmpty() ? "Ready to scan your last 50 games." : lastStatus;
+        return Strings.t(lastStatus.isEmpty() ? "Ready to scan your last 50 games." : lastStatus);
+    }
+
+    /** Returns the exact set of game IDs from the user's latest 50-game window (empty if not yet fetched). */
+    static Set<String> recentGameIds(Context context) {
+        String user = TrainHub.chesscomUsername(context);
+        RecentIdsCache cached = recentIdsCache;
+        if (cached != null && user.equalsIgnoreCase(cached.user)) return cached.ids;
+        android.content.SharedPreferences p = app.showshin.extension.chesscom.Features.preferences();
+        if (p == null) return Collections.emptySet();
+        String savedUser = p.getString("train_hist_user", "");
+        if (!user.isEmpty() && !savedUser.isEmpty() && !user.equalsIgnoreCase(savedUser)) {
+            return Collections.emptySet();
+        }
+        String raw = p.getString("train_hist_ids", "");
+        if (raw == null || raw.isEmpty()) return Collections.emptySet();
+        Set<String> out = new LinkedHashSet<>();
+        for (String id : raw.split(",")) {
+            if (!id.isEmpty()) out.add(id);
+        }
+        Set<String> unmod = Collections.unmodifiableSet(out);
+        recentIdsCache = new RecentIdsCache(savedUser.isEmpty() ? user : savedUser, unmod);
+        return unmod;
+    }
+
+    /** Counts how many games in {@code recentIds} have actually finished Stockfish scanning. */
+    static int scannedInWindowCount(Context context, Set<String> recentIds) {
+        if (context == null || recentIds == null || recentIds.isEmpty()) return 0;
+        Set<String> done = loadDoneIds(context);
+        if (done.isEmpty()) return 0;
+        int n = 0;
+        for (String id : recentIds) {
+            if (done.contains(id)) n++;
+        }
+        return n;
+    }
+
+    /** Returns persisted 50-game clock/result summary for the current user: [games, timeoutsLost, timeoutsWon, fastGames]. */
+    static int[] gameClockStats(Context context) {
+        android.content.SharedPreferences p = app.showshin.extension.chesscom.Features.preferences();
+        if (p == null) return new int[]{0, 0, 0, 0};
+        String user = TrainHub.chesscomUsername(context);
+        String savedUser = p.getString("train_hist_user", "");
+        if (!user.isEmpty() && !savedUser.isEmpty() && !user.equalsIgnoreCase(savedUser)) {
+            return new int[]{0, 0, 0, 0};
+        }
+        return new int[]{
+            p.getInt("train_hist_games", 0),
+            p.getInt("train_hist_timeouts_lost", 0),
+            p.getInt("train_hist_timeouts_won", 0),
+            p.getInt("train_hist_fast_games", 0),
+        };
+    }
+
+    private static void saveGameClockStats(List<GameItem> recent, String myUser) {
+        android.content.SharedPreferences p = app.showshin.extension.chesscom.Features.preferences();
+        if (p == null || recent == null || recent.isEmpty()) return;
+        int games = 0, toLost = 0, toWon = 0, fast = 0;
+        Set<String> ids = new LinkedHashSet<>();
+        StringBuilder idBuf = new StringBuilder();
+        for (GameItem g : recent) {
+            boolean userWhite = g.whiteUser != null && g.whiteUser.equalsIgnoreCase(myUser);
+            boolean userBlack = !userWhite && g.blackUser != null && g.blackUser.equalsIgnoreCase(myUser);
+            if (!userWhite && !userBlack) continue;
+            games++;
+            if (g.gameId != null && !g.gameId.isEmpty() && ids.add(g.gameId)) {
+                if (idBuf.length() > 0) idBuf.append(',');
+                idBuf.append(g.gameId);
+            }
+            String myRes = userWhite ? g.whiteResult : g.blackResult;
+            String oppRes = userWhite ? g.blackResult : g.whiteResult;
+            if ("timeout".equals(myRes)) toLost++;
+            if ("timeout".equals(oppRes)) toWon++;
+            if ("bullet".equals(g.timeClass) || "blitz".equals(g.timeClass)) fast++;
+        }
+        if (games > 0) {
+            String userStr = myUser == null ? "" : myUser;
+            recentIdsCache = new RecentIdsCache(userStr, Collections.unmodifiableSet(ids));
+            p.edit()
+                .putString("train_hist_user", userStr)
+                .putString("train_hist_ids", idBuf.toString())
+                .putInt("train_hist_games", games)
+                .putInt("train_hist_timeouts_lost", toLost)
+                .putInt("train_hist_timeouts_won", toWon)
+                .putInt("train_hist_fast_games", fast)
+                .apply();
+            TrainHub.invalidateRadar();
+        }
     }
 
     public static void clearHistory(Context context) {
@@ -110,6 +211,19 @@ public final class RecentGamesHarvester {
             cachedDoneIds = new LinkedHashSet<>();
             new File(context.getFilesDir(), DONE_FILE).delete();
         }
+        recentIdsCache = null;
+        android.content.SharedPreferences p = app.showshin.extension.chesscom.Features.preferences();
+        if (p != null) {
+            p.edit()
+                .remove("train_hist_user")
+                .remove("train_hist_ids")
+                .remove("train_hist_games")
+                .remove("train_hist_timeouts_lost")
+                .remove("train_hist_timeouts_won")
+                .remove("train_hist_fast_games")
+                .apply();
+        }
+        TrainHub.invalidateRadar();
         lastCompletedMs = 0L;
         lastStatus = "";
     }
@@ -128,6 +242,7 @@ public final class RecentGamesHarvester {
             lastStatus = "No recent Chess.com games found.";
             return;
         }
+        saveGameClockStats(recent, user);
 
         Set<String> done = loadDoneIds(context);
         List<GameItem> todo = new ArrayList<>();
@@ -139,6 +254,7 @@ public final class RecentGamesHarvester {
         if (todo.isEmpty()) {
             Utils.log("RecentGamesHarvester: all " + recent.size() + " recent games already scanned ("
                 + MistakeBook.countForUser(context) + " personal mistakes ready)");
+            TrainHub.refreshPersonalityIfAttached();
             return;
         }
 
@@ -193,6 +309,7 @@ public final class RecentGamesHarvester {
         Utils.log("RecentGamesHarvester: scanned " + SCANNED_THIS_RUN.get() + " new games ("
             + done.size() + " total) for " + user + ", extracted " + totalAdded.get()
             + " new mistakes (" + MistakeBook.countForUser(context) + " total ready)");
+        TrainHub.refreshPersonalityIfAttached();
     }
 
     private static final class GameItem {

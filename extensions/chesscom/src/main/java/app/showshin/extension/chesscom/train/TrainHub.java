@@ -10,6 +10,7 @@ import java.util.Locale;
 
 import app.showshin.extension.chesscom.Features;
 import app.showshin.extension.chesscom.Utils;
+import app.showshin.extension.chesscom.settings.Strings;
 
 /**
  * Unlocks Chess.com's native Train screen and feeds weighted-random forgetting-curve challenges
@@ -35,7 +36,19 @@ public final class TrainHub {
     private static final String KEY_MODE = "train_hub_mode";
     private static final long TIER_CACHE_MS = 30_000L;
 
-    private static WeakReference<Object> lastSessionHolder = new WeakReference<>(null);
+    private static volatile WeakReference<Object> lastSessionHolder = new WeakReference<>(null);
+    private static volatile WeakReference<Object> lastTrainHomeVm = new WeakReference<>(null);
+    private static volatile Method cachedLoadPersonalityMethod;
+    private static final Object PERSONALITY_LOCK = new Object();
+    private static String cachedServerUser = "";
+    private static boolean serverPersonalityFetched;
+    private static float cachedServerClockPct = -1f;
+    private static Object cachedServerPersonality;
+    private static Object lastLocalPersonality;
+    private static final Object[] LOCAL_BUILT_RING = new Object[4];
+    private static int localBuiltCursor;
+    private static boolean radarDirty = true;
+    private static volatile android.os.Handler mainHandler;
     private static volatile int cachedRealTier = TIER_UNKNOWN;
     private static volatile long lastTierCheckMs;
     private static final java.util.Map<Class<?>, Field> STORE_FIELDS = new java.util.concurrent.ConcurrentHashMap<>();
@@ -68,9 +81,24 @@ public final class TrainHub {
         if (isActive(homeVm)) {
             Context ctx = Utils.context();
             if (ctx != null) {
-                new android.os.Handler(android.os.Looper.getMainLooper())
-                    .postDelayed(() -> RecentGamesHarvester.triggerAsync(ctx, false), 6_000L);
+                mainHandler().postDelayed(() -> RecentGamesHarvester.triggerAsync(ctx, false), 6_000L);
             }
+        }
+    }
+
+    private static android.os.Handler mainHandler() {
+        android.os.Handler h = mainHandler;
+        if (h == null) {
+            h = new android.os.Handler(android.os.Looper.getMainLooper());
+            mainHandler = h;
+        }
+        return h;
+    }
+
+    /** Marks cached local radar response dirty so the next Train Hub load recomputes fresh scores. */
+    public static void invalidateRadar() {
+        synchronized (PERSONALITY_LOCK) {
+            radarDirty = true;
         }
     }
 
@@ -190,6 +218,144 @@ public final class TrainHub {
         return NativeTrainBridge.buildProAccess();
     }
 
+    /** Replaces the long Train Hub Retry CTA button text with a concise localized "Train" label. */
+    public static String ctaLabel(Object cta, String original) {
+        if (!isActive(null) || !NativeTrainBridge.isRetryCta(cta)) return original;
+        return Strings.t("Train");
+    }
+
+    /** Picks a random practice mode across all 5 TrainGame modes when tapping the main Train CTA. */
+    public static Object randomizeCtaGame(Object original) {
+        if (!isActive(null)) return original;
+        Object picked = NativeTrainBridge.randomTrainGame(original);
+        if (picked != null) {
+            Utils.log("TrainHub: random CTA -> " + picked.getClass().getSimpleName());
+        }
+        return picked != null ? picked : original;
+    }
+
+    /** Registers the live {@code TrainHomeViewModel} so radar chart updates live after practice/scans. */
+    public static void onTrainHomeVm(Object vm, String loadMethodName) {
+        if (vm == null) return;
+        lastTrainHomeVm = new WeakReference<>(vm);
+        if (loadMethodName != null && !loadMethodName.isEmpty()) {
+            Method cur = cachedLoadPersonalityMethod;
+            if (cur == null || !cur.getDeclaringClass().isInstance(vm) || !cur.getName().equals(loadMethodName)) {
+                try {
+                    Method m = vm.getClass().getDeclaredMethod(loadMethodName);
+                    m.setAccessible(true);
+                    cachedLoadPersonalityMethod = m;
+                } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    /** Triggers a zero-network live radar refresh on the currently open {@code TrainHomeViewModel}. */
+    public static void refreshPersonalityIfAttached() {
+        synchronized (PERSONALITY_LOCK) {
+            radarDirty = true;
+        }
+        if (!isActive(null)) return;
+        Object vm = lastTrainHomeVm.get();
+        Method m = cachedLoadPersonalityMethod;
+        if (vm == null || m == null) return;
+        mainHandler().post(() -> {
+            try {
+                m.invoke(vm);
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    private static void syncServerPersonalityUserLocked(String user) {
+        if (!user.equalsIgnoreCase(cachedServerUser)) {
+            cachedServerUser = user;
+            serverPersonalityFetched = false;
+            cachedServerClockPct = -1f;
+            cachedServerPersonality = null;
+            lastLocalPersonality = null;
+            for (int i = 0; i < LOCAL_BUILT_RING.length; i++) LOCAL_BUILT_RING[i] = null;
+            radarDirty = true;
+        }
+    }
+
+    private static boolean isLocalResponseLocked(Object resp) {
+        if (resp == null) return false;
+        if (resp == lastLocalPersonality) return true;
+        for (Object r : LOCAL_BUILT_RING) {
+            if (r == resp) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Hooked at the start of {@code TrainStatsServiceImpl$getChessPersonality$2.invokeSuspend}
+     * (only when {@code label == 0}): skips redundant network fetches after the first baseline load
+     * and returns the cached response in O(1) when neither practice nor game history changed.
+     */
+    public static Object cachedPersonalityOverride() {
+        if (!isActive(null)) return null;
+        Context ctx = Utils.context();
+        String user = chesscomUsername(ctx);
+        synchronized (PERSONALITY_LOCK) {
+            syncServerPersonalityUserLocked(user);
+            if (!serverPersonalityFetched) return null;
+            if (!radarDirty && lastLocalPersonality != null) return lastLocalPersonality;
+        }
+        return buildLocalPersonality(ctx, user);
+    }
+
+    /**
+     * Hooked right after server response cast in {@code TrainHomeViewModel$loadChessPersonality$1}:
+     * blends 50-game history + Showshin Train practice performance into the 5-axis radar chart.
+     * Short-circuits immediately if {@code serverResponse} is already one of our locally-built
+     * responses (prevents clock feedback drift, personality lock-in & main-thread rework).
+     */
+    public static Object interceptPersonality(Object serverResponse) {
+        if (!isActive(null)) return serverResponse;
+        Context ctx = Utils.context();
+        String user = chesscomUsername(ctx);
+        synchronized (PERSONALITY_LOCK) {
+            if (isLocalResponseLocked(serverResponse)) return serverResponse;
+            syncServerPersonalityUserLocked(user);
+            if (serverResponse != null) {
+                float clk = NativeTrainBridge.extractServerClockPercentile(serverResponse);
+                if (clk >= 0f) cachedServerClockPct = clk;
+                Object pers = NativeTrainBridge.extractServerPersonality(serverResponse);
+                if (pers != null) cachedServerPersonality = pers;
+            }
+            serverPersonalityFetched = true;
+            radarDirty = true;
+        }
+        Object built = buildLocalPersonality(ctx, user);
+        return built != null ? built : serverResponse;
+    }
+
+    private static Object buildLocalPersonality(Context ctx, String user) {
+        if (ctx == null) return null;
+        float clockBaseline;
+        Object serverPers;
+        synchronized (PERSONALITY_LOCK) {
+            // Clear dirty flag before computing so concurrent mutations during compute stay marked dirty.
+            radarDirty = false;
+            clockBaseline = cachedServerClockPct;
+            serverPers = cachedServerPersonality;
+        }
+        float[] scores = TrainMemory.computeRadarScores(ctx, clockBaseline);
+        Utils.log("TrainHub: radar scores O=" + (int) scores[0] + " T=" + (int) scores[1]
+            + " S=" + (int) scores[2] + " E=" + (int) scores[3] + " C=" + (int) scores[4]);
+        Object resp = NativeTrainBridge.buildPersonalityResponse(serverPers, scores);
+        synchronized (PERSONALITY_LOCK) {
+            if (resp != null && user.equalsIgnoreCase(cachedServerUser)) {
+                lastLocalPersonality = resp;
+                LOCAL_BUILT_RING[localBuiltCursor] = resp;
+                localBuiltCursor = (localBuiltCursor + 1) % LOCAL_BUILT_RING.length;
+            } else if (resp == null) {
+                radarDirty = true;
+            }
+        }
+        return resp;
+    }
+
     /** Hooked at TrainRepositoryImpl.getTrainAvailability: unlocks all 5 categories + smart CTA. */
     public static Object interceptAvailability(Object repo) {
         if (!isActive(repo)) return null;
@@ -231,6 +397,7 @@ public final class TrainHub {
         int streak = TrainMemory.streak();
         Utils.log("TrainHub: recorded id=" + itemId + " correct=" + isCorrect
             + " xp=" + xp + " (+" + delta + ") streak=" + streak);
+        refreshPersonalityIfAttached();
         return NativeTrainBridge.buildProgress(xp, streak, delta);
     }
 

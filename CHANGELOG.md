@@ -1,3 +1,21 @@
+# [1.28.1](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.28.1) (2027-01-02)
+
+### Highlights
+
+* **Live 5-Axis Chess Personality Radar Chart (`Showshin Train`):**
+  * Powers Chess.com's native 5-axis radar chart (**Openings**, **Tactics**, **Strategy**, **Endgames**, **Time**) directly from your **exact 50-game sliding window** and **Showshin Train** practice results, updating live after solving drills or completing scans without redundant network calls.
+  * Uses a **diminishing-returns soft ceiling** (`≤ 94%`) so weak areas visibly climb as you fix mistakes while strong areas taper realistically instead of inflating to `99%`, and keeps unscanned axes neutral (`50%`) during partial initial scans.
+  * Preserves harvested game metadata (`gameId`, `timeClass`, ratings, result) in `MistakeBook` when running local Game Review on a recently harvested game.
+* **Concise Randomized Main Train CTA:**
+  * Shortened the primary Train button label to a localized **`Train`** (`Luyện tập`, etc. across all 10 languages) instead of the long Retry Blunders text, and made tapping it randomly pick across all **5 practice modes** (**Opening**, **Blunders**, **Misses**, **Strategy**, **Endgames**) without consecutive repeats while keeping each individual category button unchanged.
+* **Performance & Settings Polish:**
+  * **O(1) Train tab caching & off-thread disk I/O:** caches the local radar response with dirty-flag invalidation (`0` recomputations on tab switches), caches immutable reflection handles (`PersReflect`), guards concurrent refreshes with a ring buffer to prevent clock drift or personality lock-in, and moves `MistakeBook` JSON writes off `LOCK` onto a background thread.
+  * **Live scan progress & cleaner pill labels:** the **Showshin Train** settings screen now updates scan progress (`0/50 → 50/50`) live every second without freezing, and shortens the **Train tab behavior** segmented control to **`Auto · Showshin · Chess.com`** so it never truncates on narrow screens.
+
+### UI & Translations
+
+* Completed full **507/507** string parity across all 10 languages (`en`, `vi`, `ru`, `es`, `zh`, `pt`, `fr`, `de`, `hi`, `id`), adding localized `Train` CTA labels, `Free` plan label, and all live harvester scan status strings.
+
 # [1.28.0](https://github.com/Showshin/Showshin-Patches/releases/tag/v1.28.0) (2027-01-02)
 
 ### Highlights

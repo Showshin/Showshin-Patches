@@ -40,6 +40,12 @@ public final class MistakeBook {
     private static final int MAX_ENTRIES = 500;
     private static final String START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
     private static final Object LOCK = new Object();
+    private static final java.util.concurrent.ExecutorService IO_WORKER =
+        java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "morphe-mistakebook-io");
+            t.setDaemon(true);
+            return t;
+        });
 
     private static volatile boolean scannedOldReviews;
     private static List<Entry> cache;
@@ -288,9 +294,13 @@ public final class MistakeBook {
         if (context == null) return;
         synchronized (LOCK) {
             cache = new ArrayList<>();
-            File f = file(context);
-            if (f != null) f.delete();
         }
+        final Context app = context.getApplicationContext();
+        IO_WORKER.execute(() -> {
+            File f = file(app);
+            if (f != null) f.delete();
+        });
+        TrainHub.invalidateRadar();
     }
 
     private static Boolean resolveUserSide(String myUser, String white, String black) {
@@ -345,6 +355,7 @@ public final class MistakeBook {
     }
 
     private static void mergeEntries(Context context, List<Entry> added) {
+        String payload;
         synchronized (LOCK) {
             Map<String, Entry> byId = new LinkedHashMap<>();
             List<Entry> existing = loadAll(context);
@@ -355,6 +366,22 @@ public final class MistakeBook {
                 if (prev != null) {
                     e.streak = prev.streak;
                     e.dueAt = prev.dueAt;
+                    // Preserve harvested game metadata when local Game Review re-ingests the same mistake.
+                    if ((e.gameId == null || e.gameId.isEmpty()) && prev.gameId != null && !prev.gameId.isEmpty()) {
+                        e.gameId = prev.gameId;
+                    }
+                    if ((e.timeClass == null || e.timeClass.isEmpty()) && prev.timeClass != null && !prev.timeClass.isEmpty()) {
+                        e.timeClass = prev.timeClass;
+                    }
+                    if ((e.timeControl == null || e.timeControl.isEmpty()) && prev.timeControl != null && !prev.timeControl.isEmpty()) {
+                        e.timeControl = prev.timeControl;
+                    }
+                    if ((e.playerResult == null || e.playerResult.isEmpty()) && prev.playerResult != null && !prev.playerResult.isEmpty()) {
+                        e.playerResult = prev.playerResult;
+                    }
+                    if (e.opponentRating <= 0 && prev.opponentRating > 0) e.opponentRating = prev.opponentRating;
+                    if (e.playerRating <= 0 && prev.playerRating > 0) e.playerRating = prev.playerRating;
+                    if (e.endTimeSec <= 0 && prev.endTimeSec > 0) e.endTimeSec = prev.endTimeSec;
                 }
                 byId.put(e.id, e);
             }
@@ -364,8 +391,13 @@ public final class MistakeBook {
             List<Entry> merged = new ArrayList<>(byId.values());
             if (merged.size() > MAX_ENTRIES) merged = new ArrayList<>(merged.subList(0, MAX_ENTRIES));
             cache = merged;
-            saveAll(context, merged);
+            payload = serialize(merged);
         }
+        if (payload != null && context != null) {
+            final Context app = context.getApplicationContext();
+            IO_WORKER.execute(() -> writePayload(app, payload));
+        }
+        TrainHub.invalidateRadar();
     }
 
     public static List<Entry> loadAll(Context context) {
@@ -425,10 +457,7 @@ public final class MistakeBook {
         }
     }
 
-    private static void saveAll(Context context, List<Entry> list) {
-        File f = file(context);
-        if (f == null) return;
-        File tmp = new File(f.getPath() + ".tmp");
+    private static String serialize(List<Entry> list) {
         try {
             JSONArray arr = new JSONArray();
             for (Entry e : list) {
@@ -464,8 +493,20 @@ public final class MistakeBook {
                 o.put("createdAt", e.createdAt);
                 arr.put(o);
             }
+            return arr.toString();
+        } catch (Throwable t) {
+            Utils.logError("MistakeBook serialize failed", t);
+            return null;
+        }
+    }
+
+    private static void writePayload(Context context, String payload) {
+        File f = file(context);
+        if (f == null || payload == null) return;
+        File tmp = new File(f.getPath() + ".tmp");
+        try {
             try (OutputStream out = new FileOutputStream(tmp)) {
-                out.write(arr.toString().getBytes(StandardCharsets.UTF_8));
+                out.write(payload.getBytes(StandardCharsets.UTF_8));
             }
             if (!tmp.renameTo(f)) tmp.delete();
         } catch (Throwable t) {

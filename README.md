@@ -8,10 +8,10 @@
 </p>
 
 <p>
-  <a href="https://github.com/Showshin/Showshin-Patches/releases/latest"><img alt="Release" src="https://raw.githubusercontent.com/Showshin/Showshin-Patches/badges/pill-release.svg"></a>&nbsp;
-  <a href="https://github.com/Showshin/Showshin-Patches/releases"><img alt="Downloads" src="https://raw.githubusercontent.com/Showshin/Showshin-Patches/badges/pill-downloads.svg"></a>&nbsp;
-  <a href="patches-list.json"><img alt="Patches" src="https://raw.githubusercontent.com/Showshin/Showshin-Patches/badges/pill-patches.svg"></a>&nbsp;
-  <a href="LICENSE"><img alt="License" src="https://raw.githubusercontent.com/Showshin/Showshin-Patches/badges/pill-license.svg"></a>
+  <a href="https://github.com/Showshin/Showshin-Patches/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Showshin/Showshin-Patches?style=flat-square&logo=chessdotcom&logoColor=81B64C&label=Release&labelColor=1F242A&color=6E9E3D"></a>&nbsp;
+  <a href="https://github.com/Showshin/Showshin-Patches/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Showshin/Showshin-Patches/total?style=flat-square&logo=github&logoColor=E6EDF3&label=Downloads&labelColor=1F242A&color=2D333B"></a>&nbsp;
+  <a href="https://github.com/Showshin/Showshin-Patches/releases/latest"><img alt="Updated" src="https://img.shields.io/github/release-date/Showshin/Showshin-Patches?style=flat-square&label=Updated&labelColor=1F242A&color=2D333B"></a>&nbsp;
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/Showshin/Showshin-Patches?style=flat-square&label=License&labelColor=1F242A&color=2D333B"></a>
 </p>
 
 <p>

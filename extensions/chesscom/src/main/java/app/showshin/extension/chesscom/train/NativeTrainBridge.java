@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 
 import app.showshin.extension.chesscom.Utils;
 
@@ -26,19 +27,57 @@ public final class NativeTrainBridge {
     private static String clsTrainProgress() { return "com.chess.features.train.f1"; }
     private static String clsStandingLegacy() { return "com.chess.features.train.k$a"; }
 
-    private static Object emptyByteString;
+    private static final String[] ALL_TRAIN_GAMES = {
+        "com.chess.features.train.api.TrainGame$OpeningMistakes",
+        "com.chess.features.train.api.TrainGame$RetryBlunders",
+        "com.chess.features.train.api.TrainGame$RetryMisses",
+        "com.chess.features.train.api.TrainGame$StrategyMistakes",
+        "com.chess.features.train.api.TrainGame$EndgameMistakes",
+    };
+
+    private static volatile Object emptyByteString;
+    private static volatile Object[] cachedTrainGames;
+    private static volatile int lastRandomIdx = -1;
 
     private NativeTrainBridge() {}
+
+    /** True iff {@code cta} is Chess.com's {@code TrainCta.Retry} (not {@code TrainCta.PlayGame}). */
+    public static boolean isRetryCta(Object cta) {
+        return cta != null && clsCtaRetry().equals(cta.getClass().getName());
+    }
+
+    /** Picks a random native {@code TrainGame} across all 5 practice modes, avoiding immediate repeats. */
+    public static Object randomTrainGame(Object fallback) {
+        try {
+            Object[] all = cachedTrainGames;
+            if (all == null) {
+                java.util.ArrayList<Object> list = new java.util.ArrayList<>(ALL_TRAIN_GAMES.length);
+                for (String clsName : ALL_TRAIN_GAMES) {
+                    Object s = getSingleton(clsName);
+                    if (s != null) list.add(s);
+                }
+                if (list.isEmpty()) return fallback;
+                all = list.toArray();
+                cachedTrainGames = all;
+            }
+            int n = all.length;
+            if (n == 1) return all[0];
+            int prev = lastRandomIdx;
+            int idx = ThreadLocalRandom.current().nextInt(prev >= 0 && prev < n ? n - 1 : n);
+            if (prev >= 0 && prev < n && idx >= prev) idx++;
+            lastRandomIdx = idx;
+            return all[idx];
+        } catch (Throwable t) {
+            Utils.logError("NativeTrainBridge.randomTrainGame failed", t);
+            return fallback;
+        }
+    }
 
     /** Builds {@code TrainAccess.Pro(all 5 TrainGames)}. */
     public static Object buildProAccess() {
         try {
             Set<Object> games = new LinkedHashSet<>();
-            addSingleton(games, "com.chess.features.train.api.TrainGame$RetryBlunders");
-            addSingleton(games, "com.chess.features.train.api.TrainGame$RetryMisses");
-            addSingleton(games, "com.chess.features.train.api.TrainGame$OpeningMistakes");
-            addSingleton(games, "com.chess.features.train.api.TrainGame$EndgameMistakes");
-            addSingleton(games, "com.chess.features.train.api.TrainGame$StrategyMistakes");
+            for (String clsName : ALL_TRAIN_GAMES) addSingleton(games, clsName);
             Class<?> proCls = Class.forName(clsAccessPro());
             Constructor<?> ctor = proCls.getDeclaredConstructor(Set.class);
             ctor.setAccessible(true);
@@ -158,6 +197,126 @@ public final class NativeTrainBridge {
             Utils.logError("NativeTrainBridge.buildNextItemResult failed", t);
         }
         return null;
+    }
+
+    /** Extracts server clock percentile from {@code GetChessPersonalityResponse}, or -1 if absent. */
+    public static float extractServerClockPercentile(Object serverResponse) {
+        if (serverResponse == null) return -1f;
+        try {
+            Object profile = serverResponse.getClass().getMethod("getProfile").invoke(serverResponse);
+            if (profile == null) return -1f;
+            Object clock = profile.getClass().getMethod("getClock").invoke(profile);
+            if (clock == null) return -1f;
+            Object pct = clock.getClass().getMethod("getPercentile").invoke(clock);
+            if (pct instanceof Number) {
+                float v = ((Number) pct).floatValue();
+                if (!Float.isNaN(v) && v >= 0f && v <= 100f) return v;
+            }
+        } catch (Throwable ignored) {}
+        return -1f;
+    }
+
+    /** Extracts server {@code ChessPersonality} enum if valid (not UNSPECIFIED), else null. */
+    public static Object extractServerPersonality(Object serverResponse) {
+        if (serverResponse == null) return null;
+        try {
+            Object profile = serverResponse.getClass().getMethod("getProfile").invoke(serverResponse);
+            if (profile == null) return null;
+            Object pers = profile.getClass().getMethod("getPersonality").invoke(profile);
+            if (pers != null && !pers.toString().contains("UNSPECIFIED")) return pers;
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static final class PersReflect {
+        final Class<?> persCls;
+        final Constructor<?> skillCtor;
+        final Constructor<?> profCtor;
+        final Constructor<?> respCtor;
+        final Object bucketBad;
+        final Object bucketAvg;
+        final Object bucketGood;
+
+        PersReflect(Class<?> bsCls) throws Exception {
+            this.persCls = Class.forName("chesscom.stats.v1.ChessPersonality");
+            Class<?> skillCls = Class.forName("chesscom.stats.v1.ChessPersonalitySkill");
+            Class<?> bucketCls = Class.forName("chesscom.stats.v1.ChessPersonalitySkillBucket");
+            Class<?> profCls = Class.forName("chesscom.stats.v1.ChessPersonalityProfile");
+            Class<?> respCls = Class.forName("chesscom.stats.v1.GetChessPersonalityResponse");
+
+            Constructor<?> sCtor = skillCls.getDeclaredConstructor(float.class, bucketCls, bsCls);
+            sCtor.setAccessible(true);
+            // Verified constructor order: (personality, openings, tactics, strategy, endgames, clock, unknownFields)
+            Constructor<?> pCtor = profCls.getDeclaredConstructor(
+                persCls, skillCls, skillCls, skillCls, skillCls, skillCls, bsCls);
+            pCtor.setAccessible(true);
+            Constructor<?> rCtor = respCls.getDeclaredConstructor(boolean.class, profCls, bsCls);
+            rCtor.setAccessible(true);
+
+            this.skillCtor = sCtor;
+            this.profCtor = pCtor;
+            this.respCtor = rCtor;
+            this.bucketGood = enumConst(bucketCls, "CHESS_PERSONALITY_SKILL_BUCKET_GOOD");
+            this.bucketAvg = enumConst(bucketCls, "CHESS_PERSONALITY_SKILL_BUCKET_AVERAGE");
+            this.bucketBad = enumConst(bucketCls, "CHESS_PERSONALITY_SKILL_BUCKET_BAD");
+        }
+    }
+
+    private static volatile PersReflect persReflect;
+
+    /**
+     * Builds native {@code GetChessPersonalityResponse} with our 5 live radar scores
+     * {@code [openings, tactics, strategy, endgames, clock]} so Chess.com renders its own native
+     * Chess Personality radar chart directly from 50-game history + Showshin Train practice.
+     */
+    public static Object buildPersonalityResponse(Object serverPersonality, float[] scores) {
+        if (scores == null || scores.length < 5) return null;
+        try {
+            Object bs = emptyBytes();
+            PersReflect ref = persReflect;
+            if (ref == null) {
+                ref = new PersReflect(bs.getClass());
+                persReflect = ref;
+            }
+
+            Object pers = (serverPersonality != null && ref.persCls.isInstance(serverPersonality))
+                ? serverPersonality
+                : enumOrDefault(ref.persCls, derivePersonalityName(scores), "CHESS_PERSONALITY_GRAPPLER");
+
+            Object[] skills = new Object[5];
+            for (int i = 0; i < 5; i++) {
+                float pct = Math.max(0f, Math.min(100f, scores[i]));
+                Object bucket = pct >= 65f ? ref.bucketGood
+                    : (pct >= 38f ? ref.bucketAvg : ref.bucketBad);
+                skills[i] = ref.skillCtor.newInstance(pct, bucket, bs);
+            }
+
+            Object profile = ref.profCtor.newInstance(
+                pers, skills[0], skills[1], skills[2], skills[3], skills[4], bs);
+            return ref.respCtor.newInstance(Boolean.TRUE, profile, bs);
+        } catch (Throwable t) {
+            Utils.logError("NativeTrainBridge.buildPersonalityResponse failed", t);
+            return null;
+        }
+    }
+
+    static String derivePersonalityName(float[] s) {
+        if (s[0] >= 78f && s[1] >= 78f && s[2] >= 78f && s[3] >= 78f) return "CHESS_PERSONALITY_MACHINE";
+        int top = 0;
+        float min = s[0], max = s[0];
+        for (int i = 1; i < 5; i++) {
+            if (s[i] > s[top]) top = i;
+            if (s[i] < min) min = s[i];
+            if (s[i] > max) max = s[i];
+        }
+        if (max - min < 6f) return "CHESS_PERSONALITY_GRAPPLER";
+        switch (top) {
+            case 1: return s[0] >= 65f ? "CHESS_PERSONALITY_ASSASSIN" : "CHESS_PERSONALITY_MAGICIAN";
+            case 2: return s[3] >= 65f ? "CHESS_PERSONALITY_ANACONDA" : "CHESS_PERSONALITY_MASTERMIND";
+            case 3: return "CHESS_PERSONALITY_TECHNICIAN";
+            case 0: return "CHESS_PERSONALITY_PROFESSOR";
+            default: return "CHESS_PERSONALITY_SWINDLER";
+        }
     }
 
     /** Maps a native {@code TrainGame} object to our category int. */
@@ -415,18 +574,21 @@ public final class NativeTrainBridge {
         return emptyByteString;
     }
 
-    private static void addSingleton(Set<Object> set, String className) throws Exception {
+    private static Object getSingleton(String className) throws Exception {
         Class<?> c = Class.forName(className);
         for (Field f : c.getDeclaredFields()) {
             if (f.getType() == c) {
                 f.setAccessible(true);
                 Object v = f.get(null);
-                if (v != null) {
-                    set.add(v);
-                    return;
-                }
+                if (v != null) return v;
             }
         }
+        return null;
+    }
+
+    private static void addSingleton(Set<Object> set, String className) throws Exception {
+        Object v = getSingleton(className);
+        if (v != null) set.add(v);
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

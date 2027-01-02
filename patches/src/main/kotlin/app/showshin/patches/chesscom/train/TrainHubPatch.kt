@@ -12,11 +12,14 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
+import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 
 private const val TRAIN_HUB = "${Constants.EXTENSION_PACKAGE}/train/TrainHub;"
 private const val NATIVE_BRIDGE = "${Constants.EXTENSION_PACKAGE}/train/NativeTrainBridge;"
@@ -348,6 +351,169 @@ val trainHubPatch = bytecodePatch(
                 }
             }
         }
+
+        // 7. Shorten the main Train Hub CTA button label to localized "Train" ("Luyện tập") and
+        //    randomize across all 5 practice modes (Openings, Blunders, Misses, Strategy, Endgames)
+        //    whenever the main CTA is tapped, while keeping explicit category buttons unchanged.
+        val wayType = "Lcom/chess/features/train/ui/TrainWayToTrain;"
+        var patchedCtaLabel = false
+        var patchedCtaClick = false
+
+        classDefForEach { cls ->
+            if (!cls.type.startsWith("Lcom/chess/features/")) return@classDefForEach
+
+            // 7a. CTA button text in TrainRootMenuKt's Crossfade lambda (reads TrainCta.Retry ->
+            //     TrainWayToTrain.titleResId -> Compose stringResource(Composer, resId)).
+            if (!patchedCtaLabel) {
+                cls.methods.forEach { m ->
+                    if (patchedCtaLabel) return@forEach
+                    val insns = m.implementation?.instructions?.toList() ?: return@forEach
+                    val wayResIdx = insns.indexOfFirst { ins ->
+                        val ref = (ins as? ReferenceInstruction)?.reference as? MethodReference
+                        ref?.definingClass == wayType && ref.returnType == "I" && ref.parameterTypes.isEmpty()
+                    }
+                    if (wayResIdx < 0) return@forEach
+                    val instOf = insns.subList(maxOf(0, wayResIdx - 8), wayResIdx).firstOrNull { ins ->
+                        ins.opcode == Opcode.INSTANCE_OF &&
+                            ((ins as? ReferenceInstruction)?.reference as? TypeReference)?.type == resolvedCta
+                    } as? TwoRegisterInstruction ?: return@forEach
+                    val ctaReg = instOf.registerB
+                    val strResIdx = ((wayResIdx + 1) until minOf(insns.size - 1, wayResIdx + 24)).firstOrNull { i ->
+                        val ref = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
+                        insns[i].opcode == Opcode.INVOKE_STATIC &&
+                            ref?.returnType == "Ljava/lang/String;" &&
+                            ref.parameterTypes.map(CharSequence::toString) == listOf("Landroidx/compose/runtime/a;", "I") &&
+                            insns[i + 1].opcode == Opcode.MOVE_RESULT_OBJECT
+                    } ?: return@forEach
+
+                    val reg = (insns[strResIdx + 1] as OneRegisterInstruction).registerA
+                    if (ctaReg >= 16 || reg >= 16 || ctaReg == reg) return@forEach
+                    mutableClassDefBy(cls).methods.first {
+                        it.name == m.name && it.parameterTypes == m.parameterTypes && it.returnType == m.returnType
+                    }.addInstructions(
+                        strResIdx + 2,
+                        """
+                            invoke-static { v$ctaReg, v$reg }, $TRAIN_HUB->ctaLabel(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;
+                            move-result-object v$reg
+                        """,
+                    )
+                    patchedCtaLabel = true
+                }
+            }
+
+            // 7b. CTA button click in TrainHomeViewModel$consumeEvents$1 (reads TrainCta.Retry.wayToTrain
+            //     -> maps to TrainGame -> opens TrainGameActivity). Note: consumeEvents$1 has TWO
+            //     TrainWayToTrain -> TrainGame calls (one for explicit category clicks, one for main CTA),
+            //     so we must scan ALL occurrences and pick the one preceded by resolvedCta.
+            if (!patchedCtaClick && cls.type.startsWith("Lcom/chess/features/train/TrainHomeViewModel$")) {
+                cls.methods.forEach { m ->
+                    if (patchedCtaClick) return@forEach
+                    val insns = m.implementation?.instructions?.toList() ?: return@forEach
+                    val mapIdx = insns.withIndex().firstOrNull { (idx, ins) ->
+                        val ref = (ins as? ReferenceInstruction)?.reference as? MethodReference
+                        idx >= 1 && idx + 1 < insns.size &&
+                            ins.opcode == Opcode.INVOKE_STATIC &&
+                            ref?.returnType == TRAIN_GAME &&
+                            ref.parameterTypes.map(CharSequence::toString) == listOf(wayType) &&
+                            insns[idx + 1].opcode == Opcode.MOVE_RESULT_OBJECT &&
+                            insns.subList(maxOf(0, idx - 6), idx).any { prev ->
+                                ((prev as? ReferenceInstruction)?.reference as? FieldReference)
+                                    ?.definingClass == resolvedCta
+                            }
+                    }?.index ?: return@forEach
+
+                    val reg = (insns[mapIdx + 1] as OneRegisterInstruction).registerA
+                    mutableClassDefBy(cls).methods.first {
+                        it.name == m.name && it.parameterTypes == m.parameterTypes && it.returnType == m.returnType
+                    }.addInstructions(
+                        mapIdx + 2,
+                        """
+                            invoke-static/range { v$reg .. v$reg }, $TRAIN_HUB->randomizeCtaGame(Ljava/lang/Object;)Ljava/lang/Object;
+                            move-result-object v$reg
+                            check-cast v$reg, $TRAIN_GAME
+                        """,
+                    )
+                    patchedCtaClick = true
+                }
+            }
+        }
+        if (!patchedCtaLabel) throw PatchException("Train CTA button text site was not found")
+        if (!patchedCtaClick) throw PatchException("Train CTA click handler was not found")
+
+        // 8. Feed 50-game history + Showshin Train practice performance into Chess.com's native
+        //    5-axis Chess Personality radar chart (Openings, Tactics, Strategy, Endgames, Time).
+        val persRespType = "Lchesscom/stats/v1/GetChessPersonalityResponse;"
+        val loadPersLambdaType = "Lcom/chess/features/train/TrainHomeViewModel\$loadChessPersonality\$1;"
+        val statsPersLambdaType = "Lcom/chess/features/train/TrainStatsServiceImpl\$getChessPersonality\$2;"
+
+        // 8a. Register live TrainHomeViewModel & its loadChessPersonality() method for live updates.
+        classDefByOrNull { it.type == "Lcom/chess/features/train/TrainHomeViewModel;" }?.let { cls ->
+            val loaderMethod = cls.methods.firstOrNull { m ->
+                m.returnType == "V" && m.parameterTypes.isEmpty() &&
+                    m.implementation?.instructions?.any { ins ->
+                        ins.opcode == Opcode.NEW_INSTANCE &&
+                            ((ins as? ReferenceInstruction)?.reference as? TypeReference)?.type == loadPersLambdaType
+                    } == true
+            }
+            if (loaderMethod != null) {
+                val m = mutableClassDefBy(cls).methods.first {
+                    it.name == loaderMethod.name && it.parameterTypes.isEmpty() && it.returnType == "V"
+                }
+                if (m.implementation!!.registerCount in 2..16) {
+                    m.addInstructions(
+                        0,
+                        """
+                            const-string v0, "${loaderMethod.name}"
+                            invoke-static { p0, v0 }, $TRAIN_HUB->onTrainHomeVm(Ljava/lang/Object;Ljava/lang/String;)V
+                        """,
+                    )
+                }
+            }
+        }
+
+        // 8b. Skip redundant network fetches on live local radar refreshes (only on fresh entry
+        //     label == 0 so coroutine resume CancellationException is never swallowed).
+        classDefByOrNull { it.type == statsPersLambdaType }?.let { cls ->
+            val labelField = cls.fields.firstOrNull { it.name == "label" && it.type == "I" }
+            mutableClassDefBy(cls).methods.firstOrNull { it.name == "invokeSuspend" }?.let { m ->
+                if (labelField != null && m.implementation!!.registerCount in 3..16) {
+                    m.addInstructions(
+                        0,
+                        """
+                            iget v0, p0, $statsPersLambdaType->${labelField.name}:I
+                            if-nez v0, :morphe_orig_pers_net
+                            invoke-static {}, $TRAIN_HUB->cachedPersonalityOverride()Ljava/lang/Object;
+                            move-result-object v0
+                            if-eqz v0, :morphe_orig_pers_net
+                            return-object v0
+                            :morphe_orig_pers_net
+                            nop
+                        """,
+                    )
+                }
+            }
+        }
+
+        // 8c. Blend 50-game history + Showshin Train practice into GetChessPersonalityResponse.
+        val loadPersCls = classDefByOrNull { it.type == loadPersLambdaType }
+            ?: throw PatchException("TrainHomeViewModel\$loadChessPersonality\$1 was not found")
+        val loadPersMethod = mutableClassDefBy(loadPersCls).methods.firstOrNull { it.name == "invokeSuspend" }
+            ?: throw PatchException("loadChessPersonality\$1.invokeSuspend was not found")
+        val persInsns = loadPersMethod.implementation?.instructions?.toList()
+            ?: throw PatchException("loadChessPersonality\$1.invokeSuspend has no implementation")
+        val castHit = persInsns.withIndex().lastOrNull { (_, ins) ->
+            ins.opcode == Opcode.CHECK_CAST &&
+                ((ins as? ReferenceInstruction)?.reference as? TypeReference)?.type == persRespType
+        } ?: throw PatchException("GetChessPersonalityResponse check-cast was not found")
+        val persReg = (castHit.value as OneRegisterInstruction).registerA
+        loadPersMethod.addInstructions(
+            castHit.index + 1,
+            """
+                invoke-static/range { v$persReg .. v$persReg }, $TRAIN_HUB->interceptPersonality(Ljava/lang/Object;)Ljava/lang/Object;
+                move-result-object v$persReg
+                check-cast v$persReg, $persRespType
+            """,
+        )
     }
 }
 

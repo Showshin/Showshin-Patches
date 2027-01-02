@@ -1802,16 +1802,18 @@ public final class SettingsScreen extends ContextWrapper {
         master.addView(divider(16));
         master.addView(infoRow("Detected Chess.com plan", TrainHub.realPlanName()));
         master.addView(divider(16));
-        master.addView(infoRow("Personal mistakes",
-            app.showshin.extension.chesscom.train.RecentGamesHarvester.statusLine(this)));
+        View statusRow = infoRow("Personal mistakes",
+            app.showshin.extension.chesscom.train.RecentGamesHarvester.statusLine(this));
+        master.addView(statusRow);
         list.addView(master, cardParams(8));
 
         list.addView(header("Train tab behavior"));
         list.addView(segments(
-            new String[]{"Auto (by plan)", "Always Showshin", "Chess.com"},
+            new String[]{"Auto", "Showshin", "Chess.com"},
             TrainHub.mode(),
             index -> {
                 TrainHub.setMode(index);
+                TrainHub.refreshPersonalityIfAttached();
                 render();
             }), cardParams());
         list.addView(caption("Automatically unlocks native Train with forgetting-curve drills when your real plan is not Diamond."));
@@ -1823,12 +1825,32 @@ public final class SettingsScreen extends ContextWrapper {
             "Analyzes your last 50 Chess.com games offline with Stockfish Lite.", () -> {
                 app.showshin.extension.chesscom.train.RecentGamesHarvester.triggerAsync(this, true);
                 render();
-                list.postDelayed(this::render, 2000);
             }));
+        if (scanning) {
+            Runnable[] poll = new Runnable[1];
+            poll[0] = () -> {
+                if (!statusRow.isAttachedToWindow()) return;
+                if (app.showshin.extension.chesscom.train.RecentGamesHarvester.isRunning()) {
+                    View child = ((LinearLayout) statusRow).getChildAt(0);
+                    if (child instanceof LinearLayout && ((LinearLayout) child).getChildCount() > 1) {
+                        View sub = ((LinearLayout) child).getChildAt(1);
+                        if (sub instanceof TextView) {
+                            ((TextView) sub).setText(
+                                app.showshin.extension.chesscom.train.RecentGamesHarvester.statusLine(this));
+                        }
+                    }
+                    statusRow.postDelayed(poll[0], 1000);
+                } else {
+                    render();
+                }
+            };
+            statusRow.postDelayed(poll[0], 1000);
+        }
         actions.addView(divider(16));
         actions.addView(actionRow("Reset training memory",
             "Resets forgetting-curve weights and repetition history.", () -> {
                 app.showshin.extension.chesscom.train.TrainMemory.clear(this);
+                app.showshin.extension.chesscom.train.TrainHub.refreshPersonalityIfAttached();
                 Utils.toast(Strings.t("Training memory cleared"));
             }));
         actions.addView(divider(16));
@@ -1836,6 +1858,7 @@ public final class SettingsScreen extends ContextWrapper {
             "Removes saved mistake entries from this phone.", () -> {
                 MistakeBook.clear(this);
                 app.showshin.extension.chesscom.train.RecentGamesHarvester.clearHistory(this);
+                app.showshin.extension.chesscom.train.TrainHub.refreshPersonalityIfAttached();
                 Utils.toast(Strings.t("Mistake Book cleared"));
                 render();
             }));

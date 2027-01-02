@@ -62,6 +62,7 @@ public final class TrainMemory {
 
     private static final Random RNG = new Random();
     private static final Deque<String> RECENT_IDS = new ArrayDeque<>();
+    private static final Map<String, Integer> RECENT_CATEGORIES = new HashMap<>();
     private static final ExecutorService IO_WORKER = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "morphe-train-mem-io");
         t.setDaemon(true);
@@ -78,6 +79,8 @@ public final class TrainMemory {
         public int streak;
         public int lapses;
         public int attempts;
+        /** TrainBank category (-1 if unknown from older records). */
+        public int category = -1;
     }
 
     private TrainMemory() {}
@@ -145,6 +148,8 @@ public final class TrainMemory {
             synchronized (LOCK) {
                 RECENT_IDS.addLast(picked.id);
                 while (RECENT_IDS.size() > RECENT_WINDOW) RECENT_IDS.removeFirst();
+                if (RECENT_CATEGORIES.size() > 64) RECENT_CATEGORIES.clear();
+                RECENT_CATEGORIES.put(picked.id, picked.category);
             }
         }
         return picked;
@@ -227,6 +232,8 @@ public final class TrainMemory {
                 r = new Record();
                 mem.put(rawId, r);
             }
+            Integer knownCat = RECENT_CATEGORIES.get(rawId);
+            if (knownCat != null) r.category = knownCat;
             applyOutcome(r, correct, now);
             trimIfNeeded(mem);
             payload = serialize(mem);
@@ -302,15 +309,211 @@ public final class TrainMemory {
         return bestCat;
     }
 
+    /**
+     * Computes live 5-axis radar percentiles [openings, tactics, strategy, endgames, clock] in
+     * [10..94] from the user's latest 50-game window + Showshin Train practice performance.
+     */
+    public static float[] computeRadarScores(Context context, float serverClockPct) {
+        List<app.showshin.extension.chesscom.gamereview.MistakeBook.Entry> mistakes =
+            app.showshin.extension.chesscom.gamereview.MistakeBook.loadAll(context);
+        String myUser = TrainHub.chesscomUsername(context);
+        int[] clockStats = RecentGamesHarvester.gameClockStats(context); // [games, toLost, toWon, fast]
+        java.util.Set<String> recentIds = RecentGamesHarvester.recentGameIds(context);
+        boolean filterByWindow = !recentIds.isEmpty();
+
+        java.util.Set<String> uniqueGames = new java.util.HashSet<>();
+        Map<String, Integer> entryAxisById = new HashMap<>();
+        java.util.Set<String> fastEntryIds = new java.util.HashSet<>();
+        float openErr = 0f, tactErr = 0f, stratErr = 0f, endErr = 0f, fastErr = 0f;
+
+        for (app.showshin.extension.chesscom.gamereview.MistakeBook.Entry e : mistakes) {
+            if (!myUser.isEmpty() && e.playerName != null && !e.playerName.isEmpty()
+                && !e.playerName.equalsIgnoreCase(myUser)) continue;
+            boolean inWindow = !filterByWindow || (e.gameId != null && recentIds.contains(e.gameId));
+            boolean isTactic = "blunder".equals(e.mark) || "miss".equals(e.mark);
+            boolean isStrategy = "strategy".equals(e.mark);
+            boolean isFast = "bullet".equals(e.timeClass) || "blitz".equals(e.timeClass);
+
+            int primaryAxis;
+            if (e.phase == app.showshin.extension.chesscom.gamereview.MistakeBook.PHASE_OPENING) {
+                primaryAxis = 0;
+            } else if (e.phase == app.showshin.extension.chesscom.gamereview.MistakeBook.PHASE_ENDGAME) {
+                primaryAxis = 3;
+            } else {
+                primaryAxis = isStrategy ? 2 : 1;
+            }
+
+            if (inWindow) {
+                if (e.gameId != null && !e.gameId.isEmpty()) {
+                    uniqueGames.add(e.gameId);
+                } else if (!filterByWindow && ((e.date != null && !e.date.isEmpty())
+                        || (e.opponent != null && !e.opponent.isEmpty()))) {
+                    uniqueGames.add((e.date == null ? "" : e.date) + "|" + (e.opponent == null ? "" : e.opponent));
+                }
+                if (primaryAxis == 0) {
+                    openErr += 1.0f;
+                    if (isTactic) tactErr += 0.35f;
+                } else if (primaryAxis == 3) {
+                    endErr += 1.0f;
+                    if (isTactic) tactErr += 0.35f;
+                } else if (primaryAxis == 2) {
+                    stratErr += 1.0f;
+                } else {
+                    tactErr += 1.0f;
+                    stratErr += 0.25f;
+                }
+                if (isFast) fastErr += 1.0f;
+            }
+
+            if (e.id != null) {
+                String memKey = "mb_" + e.id;
+                entryAxisById.put(memKey, primaryAxis);
+                if (isFast) fastEntryIds.add(memKey);
+            }
+        }
+
+        int scannedInWindow = filterByWindow
+            ? RecentGamesHarvester.scannedInWindowCount(context, recentIds) : 0;
+        int mistakeGames = Math.max(uniqueGames.size(), scannedInWindow);
+        int[] attempts = new int[5];
+        int[] good = new int[5];
+        int[] mastered = new int[5];
+
+        synchronized (LOCK) {
+            Map<String, Record> mem = load(context);
+            for (Map.Entry<String, Record> me : mem.entrySet()) {
+                Record r = me.getValue();
+                if (r == null || r.attempts <= 0) continue;
+                int axis = axisForCategory(r.category);
+                if (axis < 0) {
+                    Integer fromEntry = entryAxisById.get(me.getKey());
+                    if (fromEntry != null) axis = fromEntry;
+                }
+                if (axis < 0) axis = axisFromIdPrefix(me.getKey());
+                boolean isMast = r.streak >= 2 || (r.streak >= 1 && r.lapses == 0);
+                if (axis >= 0 && axis < 4) {
+                    attempts[axis] += r.attempts;
+                    good[axis] += Math.max(0, r.attempts - r.lapses);
+                    if (isMast) mastered[axis]++;
+                }
+                if (fastEntryIds.contains(me.getKey())) {
+                    attempts[4] += r.attempts;
+                    good[4] += Math.max(0, r.attempts - r.lapses);
+                    if (isMast) mastered[4]++;
+                }
+            }
+        }
+
+        return computeRadarFromStats(
+            mistakeGames, openErr, tactErr, stratErr, endErr, fastErr,
+            clockStats[0], clockStats[1], clockStats[2], clockStats[3],
+            serverClockPct, attempts, good, mastered);
+    }
+
+    /** Pure radar score computation (package-visible for JVM self-checks). */
+    static float[] computeRadarFromStats(
+        int userGames, float openErr, float tactErr, float stratErr, float endErr, float fastErr,
+        int histGames, int toLost, int toWon, int fastGames, float serverClockPct,
+        int[] attempts, int[] good, int[] mastered
+    ) {
+        float[] base = new float[5];
+        if (userGames <= 0) {
+            base[0] = 50f;
+            base[1] = 50f;
+            base[2] = 50f;
+            base[3] = 50f;
+            if (histGames > 0) {
+                float hg = Math.max(5f, Math.min(50f, histGames));
+                float localClock = clampF(64f + 45f * ((toWon - toLost) / hg), 12f, 88f);
+                base[4] = serverClockPct >= 0f
+                    ? clampF(0.65f * localClock + 0.35f * serverClockPct, 12f, 88f)
+                    : localClock;
+            } else {
+                base[4] = serverClockPct >= 0f ? clampF(serverClockPct, 12f, 88f) : 50f;
+            }
+        } else {
+            // Cap denominator to the 50-game analysis window (floor at 10 to damp tiny samples)
+            float g = Math.max(10f, Math.min(50f, userGames));
+            base[0] = clampF(82f - 68f * (openErr / g), 12f, 84f);
+            base[1] = clampF(84f - 30f * (tactErr / g), 12f, 84f);
+            base[2] = clampF(82f - 58f * (stratErr / g), 12f, 84f);
+            base[3] = clampF(82f - 65f * (endErr / g), 12f, 84f);
+
+            float hg = Math.max(5f, histGames > 0 ? Math.min(50f, histGames) : g);
+            float scannedFast = (histGames > 0 && fastGames > 0)
+                ? (fastGames * (userGames / (float) Math.max(userGames, histGames)))
+                : (fastGames > 0 ? Math.min(50f, fastGames) : g);
+            float fg = Math.max(5f, Math.min(50f, scannedFast));
+            float localClock = clampF(64f + 45f * ((toWon - toLost) / hg) - 18f * (fastErr / fg), 12f, 88f);
+            if (serverClockPct >= 0f) {
+                float blended = histGames > 0 ? (0.75f * localClock + 0.25f * serverClockPct)
+                    : (0.45f * localClock + 0.55f * serverClockPct);
+                base[4] = clampF(blended, 12f, 88f);
+            } else {
+                base[4] = localClock;
+            }
+        }
+
+        float[] out = new float[5];
+        for (int i = 0; i < 5; i++) {
+            float delta = 0f;
+            int att = (attempts != null && i < attempts.length) ? attempts[i] : 0;
+            if (att > 0) {
+                int gd = (good != null && i < good.length) ? good[i] : 0;
+                int mast = (mastered != null && i < mastered.length) ? mastered[i] : 0;
+                float solveRate = (gd + 0.5f) / (att + 1.0f);
+                float conf = Math.min(1.0f, att / 12.0f);
+                float mastBonus = solveRate >= 0.55f ? Math.min(5f, mast * 1.25f) : 0f;
+                float rawDelta = conf * ((solveRate - 0.55f) * 34f) + mastBonus;
+                if (rawDelta >= 0f) {
+                    // Diminishing-returns headroom: weak axes climb fast, strong axes taper below 94%
+                    float headroom = clampF((95f - base[i]) / 45f, 0f, 1.0f);
+                    delta = Math.min(rawDelta, 18f) * headroom;
+                } else {
+                    delta = Math.max(-14f, rawDelta);
+                }
+            }
+            out[i] = Math.round(clampF(base[i] + delta, 10f, 94f));
+        }
+        return out;
+    }
+
+    private static int axisForCategory(int cat) {
+        switch (cat) {
+            case TrainBank.CAT_OPENING: return 0;
+            case TrainBank.CAT_BLUNDER:
+            case TrainBank.CAT_MISS: return 1;
+            case TrainBank.CAT_STRATEGY: return 2;
+            case TrainBank.CAT_ENDGAME: return 3;
+            default: return -1;
+        }
+    }
+
+    private static int axisFromIdPrefix(String id) {
+        if (id == null || id.length() < 2) return -1;
+        if (id.startsWith("bi_")) id = id.substring(3);
+        if (id.startsWith("o_")) return 0;
+        if (id.startsWith("b_") || id.startsWith("m_") || id.startsWith("lp_")) return 1;
+        if (id.startsWith("s_")) return 2;
+        if (id.startsWith("e_")) return 3;
+        return -1;
+    }
+
+    private static float clampF(float v, float lo, float hi) {
+        return Math.max(lo, Math.min(hi, v));
+    }
+
     public static void clear(Context context) {
         synchronized (LOCK) {
             cache = new HashMap<>();
             RECENT_IDS.clear();
+            RECENT_CATEGORIES.clear();
             File f = file(context);
             if (f != null) f.delete();
         }
         SharedPreferences p = Features.preferences();
         if (p != null) p.edit().remove(KEY_XP).remove(KEY_STREAK).apply();
+        TrainHub.invalidateRadar();
     }
 
     private static double clamp(double v, double lo, double hi) {
@@ -363,6 +566,7 @@ public final class TrainMemory {
                         r.streak = o.optInt("st", 0);
                         r.lapses = o.optInt("l", 0);
                         r.attempts = o.optInt("a", 0);
+                        r.category = o.optInt("c", -1);
                         map.put(k, r);
                     }
                 } catch (Throwable t) {
@@ -387,6 +591,7 @@ public final class TrainMemory {
                 o.put("st", r.streak);
                 o.put("l", r.lapses);
                 o.put("a", r.attempts);
+                if (r.category >= 0) o.put("c", r.category);
                 root.put(e.getKey(), o);
             }
             return root.toString();

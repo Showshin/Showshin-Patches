@@ -1,7 +1,7 @@
 {
-  "created_at": "2027-01-02T15:15:00",
-  "description": "Showshin's Patches 1.28.0 — Showshin Train with 50-game background Mistake Book & FSRS v5 spaced repetition (#16, #19), Speak moves & square coordinates (#21), default Home · Puzzles · Train · Learn · More bottom bar, full-log bug reports, and major FPS, GC, main-thread & memory-leak optimizations (37 patches).",
-  "download_url": "https://github.com/Showshin/Showshin-Patches/releases/download/v1.28.0/patches-1.28.0.mpp",
+  "created_at": "2027-01-02T18:00:00",
+  "description": "Showshin's Patches 1.28.1 — Live 5-axis Chess Personality radar chart driven by your last 50 games & Showshin Train practice (with soft-cap ceiling and exact 50-game sliding window), concise randomized Train button across all 5 practice modes, live 1s scan progress, full i18n parity (507/507), and O(1) Train tab caching.",
+  "download_url": "https://github.com/Showshin/Showshin-Patches/releases/download/v1.28.1/patches-1.28.1.mpp",
   "signature_download_url": "",
-  "version": "1.28.0"
+  "version": "1.28.1"
 }
