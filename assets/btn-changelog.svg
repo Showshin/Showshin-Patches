@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="42" viewBox="0 0 144 42" role="img" aria-label="Changelog">
+  <rect x="0" y="0" width="144" height="42" rx="10" fill="#161B22"/>
+  <rect x="0.5" y="0.5" width="143" height="38" rx="9.5" fill="#21262D" stroke="#30363D" stroke-width="1"/>
+  <g transform="translate(20, 11)" fill="none" stroke="#8B949E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 2.5h7.5L13.5 5.5v8a1 1 0 01-1 1H3a1 1 0 01-1-1v-10a1 1 0 011-1z"/>
+    <path d="M5 7.5h6M5 10.5h4.5"/>
+  </g>
+  <text x="87" y="24" text-anchor="middle" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" letter-spacing="0.1">Changelog</text>
+</svg>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="42" viewBox="0 0 192 42" role="img" aria-label="Add to Morphe">
+  <rect x="0" y="0" width="192" height="42" rx="10" fill="#5D8A33"/>
+  <rect x="0" y="0" width="192" height="38" rx="10" fill="#81B64C"/>
+  <rect x="1" y="1" width="190" height="1" rx="0.5" fill="#FFFFFF" fill-opacity="0.18"/>
+  <g transform="translate(22, 11)" fill="#FFFFFF">
+    <path d="M12.02 3.46l1.1-1.9a.38.38 0 00-.66-.38l-1.12 1.94A7.22 7.22 0 008 2.38c-1.2 0-2.33.27-3.34.74L3.54 1.18a.38.38 0 10-.66.38l1.1 1.9C2.06 4.53.78 6.45.5 8.75h15c-.28-2.3-1.56-4.22-3.48-5.29zM4.75 6.8a.75.75 0 110-1.5.75.75 0 010 1.5zm6.5 0a.75.75 0 110-1.5.75.75 0 010 1.5zM.5 10v3.25c0 .97.78 1.75 1.75 1.75h11.5c.97 0 1.75-.78 1.75-1.75V10H.5z"/>
+  </g>
+  <text x="110" y="24" text-anchor="middle" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" letter-spacing="0.15">Add to Morphe</text>
+</svg>
